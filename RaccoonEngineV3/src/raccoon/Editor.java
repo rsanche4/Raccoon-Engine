@@ -23,6 +23,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import javax.swing.*;
 
 /**
@@ -83,6 +84,9 @@ public class Editor {
 	/** When the edit going on now last changed something, in milliseconds. 0 = no edit going on. */
 	private long last_change = 0;
 
+	/** Is a game being exported right now? Set by the export thread. */
+	private volatile boolean exporting = false;
+
 	/** The sprite the settings panel shows, or null. */
 	Sprite selected = null;
 	/** Is the left button holding the selected sprite? If so, how far from where it grabbed it. */
@@ -90,7 +94,7 @@ public class Editor {
 	private double grab_x;
 	private double grab_y;
 	/** Shown at the bottom of the window. */
-	String message = "";
+	volatile String message = "";
 
 	/** The open game's files, for the panels to choose from. */
 	final ArrayList<String> sprite_names = new ArrayList<>();
@@ -141,6 +145,7 @@ public class Editor {
 		addButton(tools, "Undo", () -> undo());
 		addButton(tools, "Redo", () -> redo());
 		addButton(tools, "Play", () -> play());
+		addButton(tools, "Export", () -> askExport());
 		addButton(tools, "Add sprite", () -> addSprite());
 		addButton(tools, "Delete sprite", () -> deleteSprite());
 		tools.addSeparator();
@@ -445,6 +450,60 @@ public class Editor {
 		} catch (IOException | IllegalArgumentException | UnsupportedOperationException e) {
 			showError("Could not open " + file + ".\nChoose a program for .lua files on your computer, then try again.");
 		}
+	}
+
+	/** Asks for a name and which systems to export the game for, and starts doing it. */
+	private void askExport() {
+		if (exporting || !okToLeave()) return;   // the saved map is what gets exported
+		if (!new File(ResourceManager.game_folder, "data/scripts/init.lua").exists()) {
+			showError("Open a game folder first. It needs a data folder with an init.lua script.");
+			return;
+		}
+		JTextField name = new JTextField("MyGame");
+		ArrayList<Object> form = new ArrayList<>(List.of("Name", name, "Export for"));
+		ArrayList<JCheckBox> boxes = new ArrayList<>();
+		for (Exporter.Target target : Exporter.Target.values()) {
+			JCheckBox box = new JCheckBox(target.label + (target.needsDownload() ? " - downloads Java for it first, about 60 MB" : ""));
+			if (target == Exporter.Target.WINDOWS && !System.getProperty("os.name").startsWith("Windows")) {
+				box.setText(target.label + " - only from a Windows computer");
+				box.setEnabled(false);
+			}
+			boxes.add(box);
+			form.add(box);
+		}
+		if (JOptionPane.showConfirmDialog(frame, form.toArray(), "Export", JOptionPane.OK_CANCEL_OPTION,
+				JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
+		ArrayList<Exporter.Target> targets = new ArrayList<>();
+		for (Exporter.Target target : Exporter.Target.values()) {
+			if (boxes.get(target.ordinal()).isSelected()) targets.add(target);
+		}
+		export(name.getText().trim(), targets);
+	}
+
+	/** Exports on another thread, because it takes a while. The editor can be used meanwhile. */
+	private void export(String name, ArrayList<Exporter.Target> targets) {
+		if (targets.isEmpty()) return;
+		if (!name.matches("[A-Za-z0-9_-]+")) {
+			showError("A name can only have letters, digits, _ and - in it.");
+			return;
+		}
+		exporting = true;
+		File folder = ResourceManager.game_folder;   // another game may be opened meanwhile
+		new Thread(() -> {
+			String result = "Exported to the export folder in " + folder + ".";
+			for (Exporter.Target target : targets) {
+				message = "Exporting for " + target.label + "...";
+				try {
+					Exporter.export(folder, name, target);
+				} catch (IOException | RuntimeException e) {
+					result = "Could not export for " + target.label + ": " + e;
+					SwingUtilities.invokeLater(() -> showError("Could not export for " + target.label + ".\n" + e));
+					break;
+				}
+			}
+			message = result;
+			exporting = false;
+		}, "export_thread").start();
 	}
 
 	/** Fills a list with the names of a data folder's files, sorted. */

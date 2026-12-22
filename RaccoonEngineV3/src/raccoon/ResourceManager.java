@@ -91,8 +91,11 @@ public class ResourceManager {
 	private static final String DATA_RPK = "data.rpk";
 	private static final String DATA_FOLDER = "data";
 
-	/** The folder that holds data/. The game runs inside it; the editor can open another one. */
-	public static File game_folder = new File("").getAbsoluteFile();
+	/**
+	 * The folder that holds data/. The game runs inside it, the editor can open another one, and
+	 * an exported game is told where it is with -Draccoon.game.
+	 */
+	public static File game_folder = new File(System.getProperty("raccoon.game", "")).getAbsoluteFile();
 
 	/** Flip to true (or pass --pack on the command line) to write data.rpk at startup. */
 	public static boolean pack_into_rpk = false;
