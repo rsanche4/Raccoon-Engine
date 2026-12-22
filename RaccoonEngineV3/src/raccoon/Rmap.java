@@ -390,7 +390,7 @@ public class Rmap {
 		return c;
 	}
 
-	private static Cell copyCell(Cell from) {
+	static Cell copyCell(Cell from) {
 		Cell c = new Cell();
 		c.floor_height = from.floor_height;
 		c.ceil_height = from.ceil_height;

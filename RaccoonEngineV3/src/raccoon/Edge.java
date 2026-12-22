@@ -43,6 +43,27 @@ public class Edge {
 	public double top_tiled;
 	public boolean top_skip_texture;
 
+	public Edge copy() {
+		Edge e = new Edge();
+		e.solid = solid;
+		e.bottom_enabled = bottom_enabled;
+		e.bottom_texture = bottom_texture;
+		e.bottom_brightness = bottom_brightness;
+		e.bottom_tiled = bottom_tiled;
+		e.bottom_skip_texture = bottom_skip_texture;
+		e.middle_enabled = middle_enabled;
+		e.middle_texture = middle_texture;
+		e.middle_brightness = middle_brightness;
+		e.middle_tiled = middle_tiled;
+		e.middle_skip_texture = middle_skip_texture;
+		e.top_enabled = top_enabled;
+		e.top_texture = top_texture;
+		e.top_brightness = top_brightness;
+		e.top_tiled = top_tiled;
+		e.top_skip_texture = top_skip_texture;
+		return e;
+	}
+
 	/** True when nothing is set: not solid and no band enabled. Such a line is stored as null. */
 	public boolean isEmpty() {
 		return !solid && !bottom_enabled && !middle_enabled && !top_enabled;

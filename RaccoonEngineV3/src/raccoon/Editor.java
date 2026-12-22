@@ -1,6 +1,7 @@
 package raccoon;
 
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Graphics;
 import java.awt.event.FocusAdapter;
@@ -28,10 +29,8 @@ import javax.swing.*;
  *             Hold the right mouse button to look around. W A S D move, Space and Ctrl
  *             go up and down (the game's own fly mode, see Camera). Click a sprite to
  *             select it, drag it along the floor, and turn the wheel to resize it.
- *   bottom  - the map from above, +X to the right and +Z up. Click a cell to stand in it,
- *             at the height the player's eyes would be. Sprites are the dots: click one to
- *             select it, or drag it.
- *   right   - the selected sprite's settings (SpritePanel).
+ *   bottom  - the map from above, where you paint cells and edges (MapView).
+ *   right   - the settings of the selected sprite, or of the cells or edges to paint.
  *
  * Scripts never run in here, so whatever they add only shows up in the game itself (Play).
  *
@@ -42,11 +41,13 @@ public class Editor {
 	private final int[] game_pixels = new int[Main.GAME_WID * Main.GAME_HEI];
 	private final BufferedImage game_image =
 			new BufferedImage(Main.GAME_WID, Main.GAME_HEI, BufferedImage.TYPE_INT_RGB);
-	/** One pixel per cell, in the average colour of its floor. null until a map is open. */
-	private BufferedImage map_image = null;
+
+	/** What the left mouse button does. The keys 1 to 4 pick these too. */
+	enum Tool { SELECT, PAINT_CELLS, FILL_CELLS, PAINT_EDGES }
+	Tool tool = Tool.SELECT;
 
 	/** The open map. Screen shows these same cells, edges and sprites. null when none is open. */
-	private Rmap.World world = null;
+	Rmap.World world = null;
 	private String map_name = null;
 	/** Are there changes that Save hasn't written yet? */
 	private boolean unsaved = false;
@@ -60,6 +61,12 @@ public class Editor {
 	/** Shown at the bottom of the window. */
 	String message = "";
 
+	/** The open game's files, for the panels to choose from. */
+	final ArrayList<String> sprite_names = new ArrayList<>();
+	final ArrayList<String> script_names = new ArrayList<>();
+	final ArrayList<String> texture_names = new ArrayList<>();
+	private final HashMap<String, ImageIcon> pictures = new HashMap<>();
+
 	private final Screen screen = new Screen();
 	private final Camera camera = new Camera();
 	/** The running game started by Play, or null. */
@@ -70,6 +77,10 @@ public class Editor {
 	private final JList<String> map_list = new JList<>(map_names);
 	private final JLabel status = new JLabel(" ");
 	private final SpritePanel sprite_panel = new SpritePanel(this);
+	final CellPanel cell_panel = new CellPanel(this);
+	final EdgePanel edge_panel = new EdgePanel(this);
+	/** Holds the three panels and shows the one that goes with the tool. */
+	private final JPanel panels = new JPanel(new CardLayout());
 	private final JPanel game_view = new JPanel() {
 		@Override
 		protected void paintComponent(Graphics g) {
@@ -77,13 +88,7 @@ public class Editor {
 			paintGameView(g);
 		}
 	};
-	private final JPanel map_view = new JPanel() {
-		@Override
-		protected void paintComponent(Graphics g) {
-			super.paintComponent(g);
-			paintMapView(g);
-		}
-	};
+	private final MapView map_view = new MapView(this);
 
 	public static void main(String[] args) {
 		Table.init();
@@ -100,6 +105,15 @@ public class Editor {
 		addButton(tools, "Play", () -> play());
 		addButton(tools, "Add sprite", () -> addSprite());
 		addButton(tools, "Delete sprite", () -> deleteSprite());
+		tools.addSeparator();
+		ButtonGroup group = new ButtonGroup();
+		addTool(tools, group, "Select", Tool.SELECT, sprite_panel);
+		addTool(tools, group, "Paint cells", Tool.PAINT_CELLS, cell_panel);
+		addTool(tools, group, "Fill cells", Tool.FILL_CELLS, cell_panel);
+		addTool(tools, group, "Paint edges", Tool.PAINT_EDGES, edge_panel);
+		for (SettingsPanel panel : new SettingsPanel[] { sprite_panel, cell_panel, edge_panel }) {
+			panels.add(new JScrollPane(panel), panel.getClass().getName());
+		}
 		frame.getRootPane().registerKeyboardAction(e -> save(),
 				KeyStroke.getKeyStroke("ctrl S"), JComponent.WHEN_IN_FOCUSED_WINDOW);
 		game_view.registerKeyboardAction(e -> deleteSprite(),
@@ -113,7 +127,6 @@ public class Editor {
 		});
 
 		listenToGameView();
-		listenToMapView();
 
 		JSplitPane views = new JSplitPane(JSplitPane.VERTICAL_SPLIT, game_view, map_view);
 		views.setResizeWeight(0.6);
@@ -122,9 +135,9 @@ public class Editor {
 
 		frame.add(tools, BorderLayout.NORTH);
 		frame.add(all, BorderLayout.CENTER);
-		frame.add(sprite_panel, BorderLayout.EAST);
+		frame.add(panels, BorderLayout.EAST);
 		frame.add(status, BorderLayout.SOUTH);
-		frame.setSize(1300, 900);
+		frame.setSize(1350, 950);
 		frame.setLocationRelativeTo(null);
 		frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
 		frame.addWindowListener(new WindowAdapter() {
@@ -152,6 +165,21 @@ public class Editor {
 		tools.add(button);
 	}
 
+	private void addTool(JToolBar tools, ButtonGroup group, String text, Tool tool, SettingsPanel panel) {
+		JToggleButton button = new JToggleButton(text, tool == this.tool);
+		button.setFocusable(false);
+		button.addActionListener(e -> {
+			if (tool != Tool.SELECT) select(null);
+			this.tool = tool;
+			((CardLayout) panels.getLayout()).show(panels, panel.getClass().getName());
+			message = tool == Tool.SELECT ? "" : "Shift + click on the map copies what is there.";
+		});
+		game_view.registerKeyboardAction(e -> button.doClick(),
+				KeyStroke.getKeyStroke(Character.forDigit(tool.ordinal() + 1, 10)), JComponent.WHEN_FOCUSED);
+		group.add(button);
+		tools.add(button);
+	}
+
 	/**
 	 * The keyboard, and the mouse while its right button is down, go to the Camera.
 	 * The left button and the wheel are for sprites.
@@ -166,7 +194,9 @@ public class Editor {
 			public void mousePressed(MouseEvent e) {
 				game_view.requestFocusInWindow();
 				if (SwingUtilities.isRightMouseButton(e)) camera.mousePressed(e);
-				if (SwingUtilities.isLeftMouseButton(e)) grabInGameView(gameX(e.getX()), gameY(e.getY()));
+				if (SwingUtilities.isLeftMouseButton(e) && tool == Tool.SELECT) {
+					grabInGameView(gameX(e.getX()), gameY(e.getY()));
+				}
 			}
 			@Override
 			public void mouseDragged(MouseEvent e) {
@@ -198,27 +228,6 @@ public class Editor {
 		});
 	}
 
-	private void listenToMapView() {
-		map_view.setBackground(Color.DARK_GRAY);
-		MouseAdapter mouse = new MouseAdapter() {
-			@Override
-			public void mousePressed(MouseEvent e) {
-				game_view.requestFocusInWindow();
-				if (world != null && SwingUtilities.isLeftMouseButton(e)) grabInMapView(e.getX(), e.getY());
-			}
-			@Override
-			public void mouseDragged(MouseEvent e) {
-				if (dragging) moveSelected(worldX(e.getX()) - grab_x, worldZ(e.getY()) - grab_y);
-			}
-			@Override
-			public void mouseReleased(MouseEvent e) {
-				dragging = false;
-			}
-		};
-		map_view.addMouseListener(mouse);
-		map_view.addMouseMotionListener(mouse);
-	}
-
 	// ============================================= opening and saving games and maps
 
 	private void chooseGameFolder() {
@@ -237,8 +246,9 @@ public class Editor {
 		map_name = null;
 		setUnsaved(false);
 		map_names.clear();
-		map_image = null;
 		Screen.cells = null;
+		map_view.showMap();
+		pictures.clear();
 		ResourceManager.unloadAll();
 		ResourceManager.game_folder = folder;
 		try {
@@ -247,23 +257,23 @@ public class Editor {
 			showError(e.getMessage());
 			return;
 		}
-		sprite_panel.images.removeAllElements();
-		sprite_panel.images.addAll(namesIn(ResourceManager.FOLDER_SPRITES));
-		sprite_panel.scripts.removeAllElements();
-		sprite_panel.scripts.addElement("");   // no script
-		sprite_panel.scripts.addAll(namesIn(ResourceManager.FOLDER_SCRIPTS));
-		map_names.addAll(namesIn(ResourceManager.FOLDER_MAPS));
+		setNames(sprite_names, ResourceManager.FOLDER_SPRITES);
+		setNames(texture_names, ResourceManager.FOLDER_TEX);
+		setNames(script_names, ResourceManager.FOLDER_SCRIPTS);
+		script_names.add(0, "");   // no script
+		ArrayList<String> maps = new ArrayList<>();
+		setNames(maps, ResourceManager.FOLDER_MAPS);
+		map_names.addAll(maps);
 		map_list.setSelectedIndex(0);   // opens the first map, if there is one
 	}
 
-	/** The names of a data folder's files, sorted. */
-	private ArrayList<String> namesIn(String folder) {
-		ArrayList<String> names = new ArrayList<>();
+	/** Fills a list with the names of a data folder's files, sorted. */
+	private void setNames(ArrayList<String> names, String folder) {
+		names.clear();
 		for (ResourceManager.AssetEntry entry : ResourceManager.catalog.values()) {
 			if (entry.folder.equals(folder)) names.add(entry.name);
 		}
 		Collections.sort(names);
-		return names;
 	}
 
 	/** Opens a map. If it can't be read, says why, keeps the old one open and returns false. */
@@ -286,8 +296,11 @@ public class Editor {
 		map_name = name;
 		Screen.installWorld(world);
 		setUnsaved(false);
-		makeMapImage();
+		map_view.showMap();
 		standIn(Screen.map_width / 2, Screen.map_height / 2);
+		// Start with settings that already fit this map: those of the cell in the middle.
+		cell_panel.pick(Screen.cells[Screen.cellIndexAt(Camera.player_x, Camera.player_z)]);
+		edge_panel.reset(cell_panel.brush.lower_texture);
 		return true;
 	}
 
@@ -352,7 +365,7 @@ public class Editor {
 
 	// ==================================================================== sprites
 
-	private void select(Sprite sprite) {
+	void select(Sprite sprite) {
 		sprite_panel.applyAll();   // half-typed text belongs to the old selection
 		selected = sprite;
 		sprite_panel.refresh();
@@ -360,17 +373,49 @@ public class Editor {
 
 	/** Call after changing anything about the selected sprite. */
 	void spriteChanged() {
-		if (selected.stand_on_floor) {
-			Cell under = Screen.cells[Screen.cellIndexAt(selected.sprite_x_pos, selected.sprite_z_pos)];
-			selected.sprite_y_pos = Rmap.yOnFloor(under, selected.sprite_length);
-		}
 		message = "";
+		mapChanged();
+	}
+
+	/** Call after changing anything in the map. Sprites follow the floor they stand on. */
+	void mapChanged() {
+		for (Sprite s : world.sprites) {
+			if (!s.stand_on_floor) continue;
+			Cell under = Screen.cells[Screen.cellIndexAt(s.sprite_x_pos, s.sprite_z_pos)];
+			s.sprite_y_pos = Rmap.yOnFloor(under, s.sprite_length);
+		}
 		setUnsaved(true);
 		sprite_panel.refresh();
 	}
 
+	/** Makes text that was typed in a panel count, even without Enter. */
+	void applyPanels() {
+		sprite_panel.applyAll();
+		cell_panel.applyAll();
+		edge_panel.applyAll();
+	}
+
+	/** A small picture of an image file for the panels, or null for other files. */
+	ImageIcon pictureOf(String name) {
+		if (!sprite_names.contains(name) && !texture_names.contains(name)) return null;
+		return pictures.computeIfAbsent(name, n -> {
+			BufferedImage picture = new BufferedImage(20, 20, BufferedImage.TYPE_INT_ARGB);
+			try {
+				Texture tex = ResourceManager.getImage(n);
+				int size = Math.min(tex.IMG_WID, tex.IMG_HEI);   // a sprite's first direction
+				for (int i = 0; i < 400; i++) {
+					int color = tex.pixels[i / 20 * size / 20 * tex.IMG_WID + i % 20 * size / 20];
+					if (color >= 0) picture.setRGB(i % 20, i / 20, Table.PALETTE[color]);
+				}
+			} catch (RuntimeException e) {
+				message = e.getMessage();   // the image has the wrong size
+			}
+			return new ImageIcon(picture);
+		});
+	}
+
 	/** Moves the selected sprite, keeping it inside the map. */
-	private void moveSelected(double x, double z) {
+	void moveSelected(double x, double z) {
 		selected.sprite_x_pos = Math.max(0, Math.min(Math.nextDown((double) Screen.map_width), x));
 		selected.sprite_z_pos = Math.max(0, Math.min(Math.nextDown((double) Screen.map_height), z));
 		spriteChanged();
@@ -379,7 +424,7 @@ public class Editor {
 	/** Puts a new sprite two cells in front of the camera, with the selected sprite's settings. */
 	private void addSprite() {
 		if (world == null) return;
-		if (sprite_panel.images.getSize() == 0) {
+		if (sprite_names.isEmpty()) {
 			showError("There are no images in data/sprites yet, so there is nothing to add.");
 			return;
 		}
@@ -389,7 +434,7 @@ public class Editor {
 		Sprite added = like != null
 				? new Sprite("sprite_" + n, 0, like.sprite_y_pos, 0, like.sprite_length, like.spritename,
 						like.behavior_script, like.sprite_brightness, like.collision_radius, like.direction_rad)
-				: new Sprite("sprite_" + n, 0, 0, 0, 320, sprite_panel.images.getElementAt(0),
+				: new Sprite("sprite_" + n, 0, 0, 0, 320, sprite_names.get(0),
 						null, Table.NUM_LIGHT_LEVELS / 2, 0, 0);
 		added.stand_on_floor = like == null || like.stand_on_floor;
 		world.sprites.add(added);
@@ -450,19 +495,6 @@ public class Editor {
 		double cos = Math.cos(Camera.direction_rad);
 		double sin = Math.sin(Camera.direction_rad);
 		moveSelected(Camera.player_x + ahead * cos - left * sin, Camera.player_z + ahead * sin + left * cos);
-	}
-
-	/** Selects the sprite whose dot is at a map view pixel, or else stands there. */
-	private void grabInMapView(int view_x, int view_y) {
-		for (Sprite s : world.sprites) {
-			if (Math.hypot(viewX(s.sprite_x_pos) - view_x, viewY(s.sprite_z_pos) - view_y) > 6) continue;
-			select(s);
-			dragging = true;
-			grab_x = worldX(view_x) - s.sprite_x_pos;
-			grab_y = worldZ(view_y) - s.sprite_z_pos;
-			return;
-		}
-		standAt(worldX(view_x), worldZ(view_y));
 	}
 
 	// Where a sprite is on the game's screen. The same sums as Screen.drawSprites.
@@ -542,108 +574,10 @@ public class Editor {
 		return (view_y - game_view.getHeight() / 2.0) / gameScale() + Table.half_screen_height;
 	}
 
-	/** How many pixels wide a cell is in the map view: as big as fits. */
-	private double cellSize() {
-		return Math.min(map_view.getWidth() / (double) Screen.map_width,
-				map_view.getHeight() / (double) Screen.map_height);
-	}
-
-	/** Map view pixel of a world position. Z grows up, but pixel rows grow down. */
-	private int viewX(double x) {
-		return (int) (map_view.getWidth() / 2.0 + (x - Screen.map_width / 2.0) * cellSize());
-	}
-
-	private int viewY(double z) {
-		return (int) (map_view.getHeight() / 2.0 - (z - Screen.map_height / 2.0) * cellSize());
-	}
-
-	/** The world position of a map view pixel. */
-	private double worldX(int view_x) {
-		return (view_x - map_view.getWidth() / 2.0) / cellSize() + Screen.map_width / 2.0;
-	}
-
-	private double worldZ(int view_y) {
-		return (map_view.getHeight() / 2.0 - view_y) / cellSize() + Screen.map_height / 2.0;
-	}
-
-	private void paintMapView(Graphics g) {
-		if (map_image == null) return;
-		int left = viewX(0);
-		int top = viewY(Screen.map_height);
-		g.drawImage(map_image, left, top, viewX(Screen.map_width) - left, viewY(0) - top, null);
-
-		if (cellSize() >= 4) {   // any smaller and the lines would cover everything
-			g.setColor(Color.ORANGE);
-			for (int z = 0; z < Screen.map_height; z++) {
-				for (int x = 0; x < Screen.map_width; x++) {
-					if (hasWall(x, z, 0)) g.drawLine(viewX(x), viewY(z), viewX(x), viewY(z + 1));
-					if (hasWall(x, z, 1)) g.drawLine(viewX(x), viewY(z), viewX(x + 1), viewY(z));
-				}
-			}
-		}
-
-		for (Sprite s : world.sprites) {
-			g.setColor(s == selected ? Color.CYAN : Color.YELLOW);
-			g.fillOval(viewX(s.sprite_x_pos) - 5, viewY(s.sprite_z_pos) - 5, 10, 10);
-			g.setColor(Color.BLACK);
-			g.drawOval(viewX(s.sprite_x_pos) - 5, viewY(s.sprite_z_pos) - 5, 10, 10);
-		}
-
-		g.setColor(Color.RED);
-		int x = viewX(Camera.player_x);
-		int y = viewY(Camera.player_z);
-		g.fillOval(x - 4, y - 4, 8, 8);
-		g.drawLine(x, y, x + (int) (20 * Math.cos(Camera.direction_rad)),
-				y - (int) (20 * Math.sin(Camera.direction_rad)));
-	}
-
-	/** Do the heights change at this grid line, or does it have edge settings? See Screen.lineSlot. */
-	private boolean hasWall(int x, int z, int orientation) {
-		if (Screen.isOuterLine(Screen.map_width, Screen.map_height, x, z, orientation)) return true;
-		if (Screen.verticals[Screen.lineIndex(x, z, orientation)] != null) return true;
-		int here = z * Screen.map_width + x;
-		Cell a = Screen.cells[here];
-		Cell b = Screen.cells[orientation == 0 ? here - 1 : here - Screen.map_width];
-		return a.floor_height != b.floor_height || a.ceil_height != b.ceil_height;
-	}
-
-	private void makeMapImage() {
-		map_image = new BufferedImage(Screen.map_width, Screen.map_height, BufferedImage.TYPE_INT_RGB);
-		HashMap<String, Integer> averages = new HashMap<>();
-		for (int z = 0; z < Screen.map_height; z++) {
-			for (int x = 0; x < Screen.map_width; x++) {
-				Cell cell = Screen.cells[z * Screen.map_width + x];
-				if (cell.floor_skip_texture) continue;   // stays black
-				int color = averages.computeIfAbsent(cell.floor_texture, name -> averageColor(name));
-				map_image.setRGB(x, Screen.map_height - 1 - z,
-						Table.PALETTE[Table.SHADE_TABLE[cell.floor_brightness][color]]);
-			}
-		}
-	}
-
-	/** The palette index closest to a texture's average colour. */
-	private int averageColor(String texture) {
-		long r = 0, g = 0, b = 0, count = 1;   // starts at 1 so an empty image can't divide by 0
-		for (int index : ResourceManager.getImage(texture).pixels) {
-			if (index < 0) continue;
-			int color = Table.PALETTE[index];
-			r += (color >> 16) & 0xFF;
-			g += (color >> 8) & 0xFF;
-			b += color & 0xFF;
-			count++;
-		}
-		return Table.findClosestColorIndex((int) (r / count), (int) (g / count), (int) (b / count));
-	}
-
 	// ================================================================== the camera
 
-	/** Stands in the cell at a world position, if there is one. */
-	private void standAt(double x, double z) {
-		if (Screen.cellIndexAt(x, z) >= 0) standIn((int) x, (int) z);
-	}
-
 	/** Puts the camera in the middle of a cell, at eye height. */
-	private void standIn(int x, int z) {
+	void standIn(int x, int z) {
 		Camera.player_x = x + 0.5;
 		Camera.player_z = z + 0.5;
 		Camera.player_y = Screen.cells[z * Screen.map_width + x].floor_height + Camera.FLOOR_OFFSET;
