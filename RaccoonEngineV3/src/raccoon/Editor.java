@@ -3,6 +3,7 @@ package raccoon;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
+import java.awt.Desktop;
 import java.awt.Graphics;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
@@ -27,7 +28,8 @@ import javax.swing.*;
 /**
  * The map editor. Run this class instead of Main to edit a game rather than play it.
  *
- *   left    - the game's maps. Click one to open it.
+ *   left    - the game's maps and scripts. Click a map to open it. Double-click a script to
+ *             open it in the program your computer uses for .lua files.
  *   top     - the game view: the open map, drawn by Screen exactly as the game draws it.
  *             Hold the right mouse button to look around. W A S D move, Space and C go
  *             up and down (the game's own fly mode, see Camera). Click a sprite to
@@ -40,6 +42,24 @@ import javax.swing.*;
  * THREADING: everything runs on Swing's own thread. A timer calls tick() 60 times a second.
  */
 public class Editor {
+
+	/** What a new script starts with. %s is its file name. */
+	private static final String NEW_SCRIPT = """
+			-- %1$s
+			--
+			-- To run it, start it from another script:   RA:scriptAdd("%1$s", 10)
+			-- or choose it as a sprite's Script in the editor.
+			--
+			-- What is out here runs once, when the script starts. For a script that does one job
+			-- and stops, do the job here, end with RA:scriptEndByName("%1$s") and delete update().
+			--
+			-- A sprite's script is told about its sprite every frame. To use that, write
+			-- function update(x, y, z, size, light, image, id, collision_radius, direction)
+
+			function update()
+			    -- What is in here runs every frame.
+			end
+			""";
 
 	private final int[] game_pixels = new int[Main.GAME_WID * Main.GAME_HEI];
 	private final BufferedImage game_image =
@@ -86,6 +106,7 @@ public class Editor {
 	private final JFrame frame = new JFrame("Raccoon Engine");
 	private final DefaultListModel<String> map_names = new DefaultListModel<>();
 	private final JList<String> map_list = new JList<>(map_names);
+	private final JList<String> script_list = new JList<>();
 	private final JLabel status = new JLabel(" ");
 	private final MapPanel map_panel = new MapPanel(this);
 	private final SpritePanel sprite_panel = new SpritePanel(this);
@@ -115,6 +136,7 @@ public class Editor {
 		tools.setFloatable(false);
 		addButton(tools, "Open game folder", () -> chooseGameFolder());
 		addButton(tools, "New map", () -> newMap());
+		addButton(tools, "New script", () -> newScript());
 		addButton(tools, "Save", () -> save());
 		addButton(tools, "Undo", () -> undo());
 		addButton(tools, "Redo", () -> redo());
@@ -144,11 +166,28 @@ public class Editor {
 			if (!okToLeave() || !openMap(name)) map_list.setSelectedValue(map_name, true);
 		});
 
+		script_list.setFocusable(false);
+		script_list.addMouseListener(new MouseAdapter() {
+			@Override
+			public void mouseClicked(MouseEvent e) {
+				if (e.getClickCount() == 2 && script_list.getSelectedValue() != null) {
+					openScript(script_list.getSelectedValue());
+				}
+			}
+		});
+
 		listenToGameView();
+
+		JScrollPane maps = new JScrollPane(map_list);
+		maps.setBorder(BorderFactory.createTitledBorder("Maps"));
+		JScrollPane scripts = new JScrollPane(script_list);
+		scripts.setBorder(BorderFactory.createTitledBorder("Scripts"));
+		JSplitPane files = new JSplitPane(JSplitPane.VERTICAL_SPLIT, maps, scripts);
+		files.setResizeWeight(0.5);
 
 		JSplitPane views = new JSplitPane(JSplitPane.VERTICAL_SPLIT, game_view, map_view);
 		views.setResizeWeight(0.6);
-		JSplitPane all = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, new JScrollPane(map_list), views);
+		JSplitPane all = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, files, views);
 		all.setDividerLocation(180);
 
 		frame.add(tools, BorderLayout.NORTH);
@@ -162,6 +201,14 @@ public class Editor {
 			@Override
 			public void windowClosing(WindowEvent e) {
 				if (okToLeave()) System.exit(0);
+			}
+			@Override
+			public void windowActivated(WindowEvent e) {
+				// Back from another program, which may have added, changed or removed files.
+				if (world == null) return;
+				String problem = findFiles();
+				if (problem != null) message = problem;
+				showPanel();
 			}
 		});
 		frame.setVisible(true);
@@ -289,26 +336,43 @@ public class Editor {
 		world = null;
 		map_name = null;
 		setUnsaved(false);
-		map_names.clear();
 		Screen.cells = null;
 		map_view.showMap();
-		pictures.clear();
 		ResourceManager.unloadAll();
+		ResourceManager.catalog.clear();
 		ResourceManager.game_folder = folder;
+		String problem = findFiles();
+		if (problem != null) showError(problem);
+		map_list.setSelectedIndex(0);   // opens the first map, if there is one
+	}
+
+	/**
+	 * Looks at which files the game has now. Returns what is wrong with them, or null. If
+	 * something is, the files found last time stay in use.
+	 */
+	private String findFiles() {
+		HashMap<String, ResourceManager.AssetEntry> last_time = new HashMap<>(ResourceManager.catalog);
+		String problem = null;
 		try {
 			ResourceManager.index();
 		} catch (RuntimeException e) {
-			showError(e.getMessage());
-			return;
+			problem = e.getMessage();
+			ResourceManager.catalog.clear();
+			ResourceManager.catalog.putAll(last_time);
 		}
+		ResourceManager.images.clear();   // they may look different now
+		pictures.clear();
 		setNames(sprite_names, ResourceManager.FOLDER_SPRITES);
 		setNames(texture_names, ResourceManager.FOLDER_TEX);
 		setNames(script_names, ResourceManager.FOLDER_SCRIPTS);
-		script_names.add(0, "");   // no script
+		script_list.setListData(script_names.toArray(new String[0]));
+		script_names.add(0, "");   // for a sprite without a script
 		ArrayList<String> maps = new ArrayList<>();
 		setNames(maps, ResourceManager.FOLDER_MAPS);
+		map_names.clear();
 		map_names.addAll(maps);
-		map_list.setSelectedIndex(0);   // opens the first map, if there is one
+		if (map_name != null) map_list.setSelectedValue(map_name, true);
+		return problem;
 	}
 
 	/** Asks for a name and a size, saves an empty map with them and opens it. */
@@ -325,15 +389,8 @@ public class Editor {
 	}
 
 	private void createMap(String name, int width, int height) {
-		if (!name.matches("[A-Za-z0-9_-]+")) {
-			showError("A map's name can only have letters, digits, _ and - in it.");
-			return;
-		}
-		File file = new File(ResourceManager.game_folder, "data/maps/" + name + ".rmap");
-		if (file.exists()) {
-			showError("There already is a map called " + name + ".");
-			return;
-		}
+		File file = newFile("data/maps/", name, ".rmap");
+		if (file == null) return;
 		String texture = texture_names.isEmpty() || texture_names.contains("null.png")
 				? "null.png" : texture_names.get(0);
 		try {
@@ -344,6 +401,50 @@ public class Editor {
 		}
 		openGame(ResourceManager.game_folder);   // finds the new file
 		map_list.setSelectedValue(file.getName(), true);
+	}
+
+	/** Where a new file with this name goes. null, after saying why, if the name can't be used. */
+	private File newFile(String folder, String name, String type) {
+		if (!name.matches("[A-Za-z0-9_-]+")) {
+			showError("A name can only have letters, digits, _ and - in it.");
+			return null;
+		}
+		File file = new File(ResourceManager.game_folder, folder + name + type);
+		if (file.exists()) {
+			showError("There already is a file called " + name + type + ".");
+			return null;
+		}
+		return file;
+	}
+
+	/** Asks for a name, and makes and opens a script with it. */
+	private void newScript() {
+		String name = JOptionPane.showInputDialog(frame, "Name", "New script", JOptionPane.PLAIN_MESSAGE);
+		if (name != null) createScript(name.trim().replaceFirst("\\.lua$", ""));
+	}
+
+	private void createScript(String name) {
+		File file = newFile("data/scripts/", name, ".lua");
+		if (file == null) return;
+		try {
+			Files.writeString(file.toPath(), NEW_SCRIPT.formatted(file.getName()));
+		} catch (IOException e) {
+			showError("Could not make the script: " + e.getMessage());
+			return;
+		}
+		findFiles();
+		showPanel();
+		openScript(file.getName());
+	}
+
+	/** Opens a script in the program this computer uses for .lua files. */
+	private void openScript(String name) {
+		File file = new File(ResourceManager.game_folder, "data/scripts/" + name);
+		try {
+			Desktop.getDesktop().open(file);
+		} catch (IOException | IllegalArgumentException | UnsupportedOperationException e) {
+			showError("Could not open " + file + ".\nChoose a program for .lua files on your computer, then try again.");
+		}
 	}
 
 	/** Fills a list with the names of a data folder's files, sorted. */
@@ -372,6 +473,7 @@ public class Editor {
 		}
 		select(null);
 		map_name = name;
+		map_list.setSelectedValue(name, true);
 		showWorld(opened);
 		setUnsaved(false);
 		undo_steps.clear();
@@ -407,8 +509,8 @@ public class Editor {
 	private boolean save() {
 		if (world == null) return true;
 		applyTyped();
-		File file = ResourceManager.catalog.get(map_name).file;
-		if (file == null) {
+		File file = new File(ResourceManager.game_folder, "data/maps/" + map_name);
+		if (!file.getParentFile().isDirectory()) {
 			showError("This game is packed in data.rpk, so its maps can't be changed.");
 			return false;
 		}
