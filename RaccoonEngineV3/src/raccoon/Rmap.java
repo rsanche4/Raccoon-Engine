@@ -1,7 +1,9 @@
 package raccoon;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -9,10 +11,11 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 
 /**
- * Reads .rmap map files (format version 1) - the files the map editor saves into
- * data/maps/.
+ * Reads and writes .rmap map files (format version 1) - the files the map editor saves
+ * into data/maps/.
  *
  * FILE LAYOUT
  * -----------
@@ -215,17 +218,15 @@ public class Rmap {
 				throw new IOException(where + " has brightness " + brightness + ". Brightness must be 0 to 1.");
 			}
 			if (stand_on_floor) {
-				// drawSprites puts a sprite's bottom edge size / (2 * retina_dist) below its
-				// centre, using the same projection walls use. Lifting the centre by that much
-				// sets the sprite's bottom on its cell's floor. Heights never change at runtime,
-				// so working this out once here is enough.
-				Cell under = w.cells[(int) z * width + (int) x];
-				y = under.floor_height + size / (2 * Camera.retina_dist);
+				// Heights never change at runtime, so working this out once here is enough.
+				y = yOnFloor(w.cells[(int) z * width + (int) x], size);
 			}
 			int light = (int) (brightness * (Table.NUM_LIGHT_LEVELS - 1));
 			// "" in the file means "no behaviour script"; the engine uses null for that.
 			String script = behavior_script.isEmpty() ? null : behavior_script;
-			w.sprites.add(new Sprite(id, x, y, z, size, image, script, light, collision_radius, direction));
+			Sprite sprite = new Sprite(id, x, y, z, size, image, script, light, collision_radius, direction);
+			sprite.stand_on_floor = stand_on_floor;
+			w.sprites.add(sprite);
 		}
 
 		// ---------------------------------------------------------------- footer
@@ -254,7 +255,113 @@ public class Rmap {
 		return w;
 	}
 
-	// ================================================================ pieces
+	/**
+	 * The y of a sprite standing in a cell. drawSprites puts a sprite's bottom edge
+	 * size / (2 * retina_dist) below its centre, using the same projection walls use.
+	 * Lifting the centre by that much sets the sprite's bottom on the floor.
+	 */
+	public static double yOnFloor(Cell under, double size) {
+		return under.floor_height + size / (2 * Camera.retina_dist);
+	}
+
+	// =============================================================== writing
+
+	/** Turns a world back into the bytes of a map file. */
+	public static byte[] write(World w) throws IOException {
+		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		DataOutputStream out = new DataOutputStream(bytes);
+		out.writeBytes("RMAP");
+		out.writeShort(VERSION);
+		out.writeShort(w.map_width);
+		out.writeShort(w.map_height);
+		writeSurface(out, w.boundary_texture, w.boundary_brightness, w.boundary_tiled, w.boundary_skip_texture);
+
+		// The cell settings table: every different cell once, in the order they turn up.
+		LinkedHashMap<ByteBuffer, Integer> table = new LinkedHashMap<>();
+		int[] indexes = new int[w.cells.length];
+		for (int i = 0; i < w.cells.length; i++) {
+			ByteBuffer cell = ByteBuffer.wrap(cellBytes(w.cells[i]));
+			table.putIfAbsent(cell, table.size());
+			indexes[i] = table.get(cell);
+		}
+		out.writeInt(table.size());
+		for (ByteBuffer cell : table.keySet()) out.write(cell.array());
+		for (int index : indexes) out.writeInt(index);
+
+		int edge_count = 0;
+		for (Edge e : w.verticals) {
+			if (e != null) edge_count++;
+		}
+		out.writeInt(edge_count);
+		for (int slot = 0; slot < w.verticals.length; slot++) {
+			Edge e = w.verticals[slot];
+			if (e == null) continue;
+			// Screen.lineSlot, backwards.
+			out.writeShort(slot / 2 % (w.map_width + 1));
+			out.writeShort(slot / 2 / (w.map_width + 1));
+			out.writeByte(slot % 2);
+			out.writeBoolean(e.solid);
+			out.writeBoolean(e.bottom_enabled);
+			writeSurface(out, e.bottom_texture, e.bottom_brightness, e.bottom_tiled, e.bottom_skip_texture);
+			out.writeBoolean(e.middle_enabled);
+			writeSurface(out, e.middle_texture, e.middle_brightness, e.middle_tiled, e.middle_skip_texture);
+			out.writeBoolean(e.top_enabled);
+			writeSurface(out, e.top_texture, e.top_brightness, e.top_tiled, e.top_skip_texture);
+		}
+
+		out.writeShort(w.sprites.size());
+		for (Sprite s : w.sprites) {
+			writeString(out, s.ID);
+			writeString(out, s.spritename);
+			out.writeDouble(s.sprite_x_pos);
+			out.writeDouble(s.sprite_z_pos);
+			out.writeBoolean(s.stand_on_floor);
+			out.writeDouble(s.sprite_y_pos);
+			out.writeDouble(s.sprite_length);
+			writeBrightness(out, s.sprite_brightness);
+			writeString(out, s.behavior_script == null ? "" : s.behavior_script);
+			out.writeDouble(s.collision_radius);
+			out.writeDouble(s.direction_rad);
+		}
+		out.writeBytes("END!");
+
+		byte[] data = bytes.toByteArray();
+		read(data);   // never hand out a file the game would refuse: this throws if so
+		return data;
+	}
+
+	private static byte[] cellBytes(Cell c) throws IOException {
+		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		DataOutputStream out = new DataOutputStream(bytes);
+		out.writeDouble(c.floor_height);
+		out.writeDouble(c.ceil_height);
+		writeSurface(out, c.floor_texture, c.floor_brightness, c.floor_tiled, c.floor_skip_texture);
+		writeSurface(out, c.ceil_texture, c.ceil_brightness, c.ceil_tiled, c.ceil_skip_texture);
+		writeSurface(out, c.lower_texture, c.lower_brightness, c.lower_tiled, c.lower_skip_texture);
+		writeSurface(out, c.upper_texture, c.upper_brightness, c.upper_tiled, c.upper_skip_texture);
+		return bytes.toByteArray();
+	}
+
+	private static void writeSurface(DataOutputStream out, String texture, int brightness, double tiled,
+			boolean skip_texture) throws IOException {
+		writeString(out, texture);
+		writeBrightness(out, brightness);
+		out.writeDouble(tiled);
+		out.writeBoolean(skip_texture);
+	}
+
+	/** A light level as 0.0 - 1.0. Reading it back gives the same light level. */
+	private static void writeBrightness(DataOutputStream out, int light) throws IOException {
+		out.writeDouble(light / (double) (Table.NUM_LIGHT_LEVELS - 1));
+	}
+
+	private static void writeString(DataOutputStream out, String text) throws IOException {
+		byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+		out.writeShort(bytes.length);
+		out.write(bytes);
+	}
+
+	// ======================================================== pieces of read()
 
 	private static Cell readCell(DataInputStream in, String where) throws IOException {
 		Cell c = new Cell();

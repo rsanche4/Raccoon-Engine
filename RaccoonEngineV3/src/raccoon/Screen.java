@@ -54,7 +54,8 @@ public class Screen {
 	/** Sprites past this distance are skipped entirely. RA:worldSetSpriteRenderDistance. */
 	public static double sprite_render_distance = 64.0;
 
-	private double[] depth_buffer;
+	/** How far away each pixel is. The editor uses it to tell which sprite was clicked. */
+	double[] depth_buffer;
 
 	public Screen() {
 		this.depth_buffer = new double[Main.GAME_WID * Main.GAME_HEI];

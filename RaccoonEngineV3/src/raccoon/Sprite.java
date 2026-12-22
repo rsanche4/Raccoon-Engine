@@ -12,6 +12,8 @@ public class Sprite {
 	String behavior_script;
 	double collision_radius;
 	double direction_rad;
+	/** Set from the map file. Only the editor needs it: sprite_y_pos is already worked out. */
+	boolean stand_on_floor = false;
 	
 	public Sprite(String ID, double sprite_x_pos, double sprite_y_pos, double sprite_z_pos, double sprite_length, String spritename, String behavior_script, int sprite_brightness, double collision_radius, double direction_rad) {
 		this.ID = ID;
