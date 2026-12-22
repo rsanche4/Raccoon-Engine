@@ -445,6 +445,49 @@ public class Screen {
 		return Math.sqrt((z2 - z1) * (z2 - z1) + (x2 - x1) * (x2 - x1));
 	}
 
+	/**
+	 * How much of the straight line from (x1, y1, z1) to (x2, y2, z2) is free: 1 = all of it,
+	 * 0.5 = something is in the way halfway. What is in the way is what you can't see through:
+	 * floors, ceilings, walls, and middle bands whose texture has no holes in it.
+	 *
+	 * Only grid lines are looked at. So where a line that goes up or down meets a floor or
+	 * ceiling, you get the next grid line after that. For a level line the answer is exact.
+	 */
+	public static double freePartOfLine(double x1, double y1, double z1, double x2, double y2, double z2) {
+		if (cellIndexAt(x1, z1) < 0) return 0;
+		int x = (int) x1;
+		int z = (int) z1;
+		int step_x = x2 > x1 ? 1 : -1;
+		int step_z = z2 > z1 ? 1 : -1;
+		while (true) {
+			// Where does the line leave this cell? At the next grid line in x or in z.
+			double at_x = x2 == x1 ? 2 : ((step_x > 0 ? x + 1 : x) - x1) / (x2 - x1);
+			double at_z = z2 == z1 ? 2 : ((step_z > 0 ? z + 1 : z) - z1) / (z2 - z1);
+			double at = Math.min(at_x, at_z);
+			if (at >= 1) return 1;
+			double y = y1 + (y2 - y1) * at;
+			Cell from = cells[z * map_width + x];
+			if (y < from.floor_height || y > from.ceil_height) return at;
+
+			int line;
+			if (at_x <= at_z) {
+				line = lineIndex(step_x > 0 ? x + 1 : x, z, 0);
+				x += step_x;
+			} else {
+				line = lineIndex(x, step_z > 0 ? z + 1 : z, 1);
+				z += step_z;
+			}
+			if (x < 0 || z < 0 || x >= map_width || z >= map_height) return at;
+			Cell to = cells[z * map_width + x];
+			// Exactly level with a floor is still free, so a crate as high as your eyes doesn't
+			// hide what stands on it.
+			if (y < to.floor_height || y > to.ceil_height || to.floor_height >= to.ceil_height) return at;
+			Edge edge = verticals[line];
+			if (edge != null && edge.middle_enabled && !edge.middle_skip_texture
+					&& !ResourceManager.getImage(edge.middle_texture).has_holes) return at;
+		}
+	}
+
 	private int clipColumn(int column_n) {
 		return Math.max(0, Math.min(column_n, Main.GAME_HEI));
 	}

@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.luaj.vm2.LuaTable;
 import org.luaj.vm2.LuaValue;
 
 /**
@@ -70,10 +71,10 @@ public class RaccoonAPI {
 			}));
 		}
 
-		for (Map.Entry<String, Sprite> entry : new ArrayList<>(ResourceManager.sprites.entrySet())) {
-			Sprite entity = entry.getValue();
-			if (entity.behavior_script == null) {
-				continue;
+		for (String id : new ArrayList<>(ResourceManager.sprites.keySet())) {
+			Sprite entity = ResourceManager.sprites.get(id);
+			if (entity == null || entity.behavior_script == null) {
+				continue; // removed by an earlier script this frame, or has no script
 			}
 			ScriptRunner.run(entity.behavior_script, LuaValue.varargsOf(new LuaValue[] {
 					LuaValue.valueOf(entity.sprite_x_pos),
@@ -206,6 +207,21 @@ public class RaccoonAPI {
 		systemLog("Reloading " + script_name + ".", "scriptReload");
 		ResourceManager.level_data.remove(script_name);
 		ScriptRunner.forget(script_name);
+	}
+
+	/**
+	 * Lets scripts share code. Runs another script once and gives you what it returns, usually
+	 * a table of functions. Every script that imports it gets the same table.
+	 *
+	 *     -- helpers.lua                          -- any other script
+	 *     local helpers = {}                      local helpers = RA:scriptImport("helpers.lua")
+	 *     function helpers.double(n)              print(helpers.double(4))
+	 *         return n * 2
+	 *     end
+	 *     return helpers
+	 */
+	public LuaValue scriptImport(String script_name) {
+		return ScriptRunner.importScript(script_name);
 	}
 
 	// ==================================================================== audio
@@ -696,6 +712,62 @@ public class RaccoonAPI {
 		Screen.refreshCellLines(x, z);
 	}
 
+	// ============================================================= world: sight
+
+	/**
+	 * Can you see one point from the other? Walls, floors, ceilings and closed middle bands
+	 * are in the way; sprites, and bands with holes in them like fences, are not.
+	 *
+	 *     if RA:worldCanSee(x, y, z, RA:playerGetPosition(0), RA:playerGetPosition(1), RA:playerGetPosition(2)) then
+	 */
+	public boolean worldCanSee(double x1, double y1, double z1, double x2, double y2, double z2) {
+		return Screen.freePartOfLine(x1, y1, z1, x2, y2, z2) == 1;
+	}
+
+	/**
+	 * Looks along a level line and tells what is there first, for shooting or "what am I
+	 * looking at?". Direction is the same as the player's. ignore_id is a sprite to look
+	 * past (the one that shoots), or nil. You get a table with:
+	 *
+	 *     type       "sprite", "wall", or "nothing" when the distance is reached first
+	 *     id         the sprite's id, only for "sprite"
+	 *     distance   how far away it is
+	 *     x, z       where that is
+	 *
+	 * Only sprites with a collision radius are found, and at any height, so the player
+	 * doesn't have to aim up or down.
+	 *
+	 *     local hit = RA:worldRaycast(x, y, z, RA:playerGetDirection(), 20, nil)
+	 *     if hit.type == "sprite" then RA:entityRemoveSprite(hit.id) end
+	 */
+	public LuaTable worldRaycast(double x, double y, double z, double direction, double max_distance, String ignore_id) {
+		double dir_x = Math.cos(direction);
+		double dir_z = Math.sin(direction);
+		double free = Screen.freePartOfLine(x, y, z, x + dir_x * max_distance, y, z + dir_z * max_distance);
+		double distance = max_distance * free;
+		String type = free < 1 ? "wall" : "nothing";
+		String id = null;
+		for (Sprite s : ResourceManager.sprites.values()) {
+			if (s.collision_radius <= 0 || s.ID.equals(ignore_id)) continue;
+			double ahead = (s.sprite_x_pos - x) * dir_x + (s.sprite_z_pos - z) * dir_z;
+			double aside = (s.sprite_x_pos - x) * dir_z - (s.sprite_z_pos - z) * dir_x;
+			if (ahead < 0 || Math.abs(aside) >= s.collision_radius) continue;
+			double at = Math.max(0, ahead - Math.sqrt(s.collision_radius * s.collision_radius - aside * aside));
+			if (at < distance) {
+				distance = at;
+				type = "sprite";
+				id = s.ID;
+			}
+		}
+		LuaTable hit = new LuaTable();
+		hit.set("type", type);
+		if (id != null) hit.set("id", id);
+		hit.set("distance", distance);
+		hit.set("x", x + dir_x * distance);
+		hit.set("z", z + dir_z * distance);
+		return hit;
+	}
+
 	// ============================================================ world: edges
 	//
 	// Edge settings sit on the grid lines BETWEEN cells:
@@ -824,9 +896,11 @@ public class RaccoonAPI {
 			double sprite_z_pos, double sprite_length, double sprite_brightness, String spritename,
 			String behavior_script, double collision_radius, double direction_rad) {
 		int actual_brightness = (int) (clamp01(sprite_brightness) * (Table.NUM_LIGHT_LEVELS - 1));
-		ResourceManager.sprites.put(sprite_id, new Sprite(sprite_id, sprite_x_pos, sprite_y_pos,
+		Sprite sprite = new Sprite(sprite_id, sprite_x_pos, sprite_y_pos,
 				sprite_z_pos, sprite_length, spritename, behavior_script, actual_brightness,
-				collision_radius, direction_rad));
+				collision_radius, direction_rad);
+		Sprite old = ResourceManager.sprites.put(sprite_id, sprite);
+		if (old != null) sprite.data = old.data;   // still the same sprite to its scripts
 	}
 
 	public void entityRemoveSprite(String sprite_id) {
@@ -836,6 +910,98 @@ public class RaccoonAPI {
 
 	public int entityCount() {
 		return ResourceManager.sprites.size();
+	}
+
+	/** Everything about a sprite: id, x, y, z, size, light (0 to 1), image, script, radius, direction. nil if there is none. */
+	public LuaTable entityGet(String sprite_id) {
+		Sprite s = ResourceManager.sprites.get(sprite_id);
+		if (s == null) return null;
+		LuaTable t = new LuaTable();
+		t.set("id", s.ID);
+		t.set("x", s.sprite_x_pos);
+		t.set("y", s.sprite_y_pos);
+		t.set("z", s.sprite_z_pos);
+		t.set("size", s.sprite_length);
+		t.set("light", s.sprite_brightness / (Table.NUM_LIGHT_LEVELS - 1.0));
+		t.set("image", s.spritename);
+		if (s.behavior_script != null) t.set("script", s.behavior_script);
+		t.set("radius", s.collision_radius);
+		t.set("direction", s.direction_rad);
+		return t;
+	}
+
+	/**
+	 * A sprite's own table, to keep anything in for as long as the sprite exists. Other
+	 * scripts get the same table. nil if there is no such sprite.
+	 *
+	 *     local me = RA:entityData(id)
+	 *     me.health = (me.health or 100) - 10
+	 */
+	public LuaTable entityData(String sprite_id) {
+		Sprite s = ResourceManager.sprites.get(sprite_id);
+		return s == null ? null : s.data;
+	}
+
+	/**
+	 * The ids of the sprites within a distance of (x, z), nearest first.
+	 *
+	 *     for i, id in ipairs(RA:entityFindNear(x, z, 5)) do
+	 */
+	public LuaTable entityFindNear(double x, double z, double distance) {
+		ArrayList<Sprite> near = new ArrayList<>(ResourceManager.sprites.values());
+		near.removeIf(s -> Screen.euclidDist(x, z, s.sprite_x_pos, s.sprite_z_pos) > distance);
+		near.sort(Comparator.comparingDouble(s -> Screen.euclidDist(x, z, s.sprite_x_pos, s.sprite_z_pos)));
+		LuaTable ids = new LuaTable();
+		for (Sprite s : near) ids.set(ids.length() + 1, s.ID);
+		return ids;
+	}
+
+	/**
+	 * Turns a sprite to a direction and moves it that way, like walking. Walls and solid lines
+	 * stop it; it slides along them, climbs steps lower than its middle, and stays as high
+	 * above the floor as it was. With a collision radius it also stops at the player and at
+	 * other sprites that have one. Returns false if something was in the way.
+	 *
+	 *     if not RA:entityMove(id, direction, 0.03) then ... turn around ... end
+	 */
+	public boolean entityMove(String sprite_id, double direction, double distance) {
+		Sprite s = ResourceManager.sprites.get(sprite_id);
+		if (s == null) {
+			systemLog("Failed! There is no sprite " + sprite_id + ".", "entityMove");
+			return false;
+		}
+		s.direction_rad = ((direction % Table.pi2) + Table.pi2) % Table.pi2;
+		// One direction at a time, so what blocks one still lets it slide along the other.
+		boolean moved_x = moveSprite(s, Math.cos(direction) * distance, 0);
+		boolean moved_z = moveSprite(s, 0, Math.sin(direction) * distance);
+		return moved_x && moved_z;
+	}
+
+	private boolean moveSprite(Sprite s, double add_x, double add_z) {
+		if (Math.abs(add_x) + Math.abs(add_z) < 1e-9) return true;   // not going this way at all
+		double keep_away = Math.max(s.collision_radius, 0.2);
+		if (Camera.isWayBlocked(s.sprite_x_pos, s.sprite_y_pos, s.sprite_z_pos,
+				add_x + Math.signum(add_x) * keep_away, add_z + Math.signum(add_z) * keep_away)) return false;
+		if (s.collision_radius > 0) {
+			// 0.3: closer than that and the player couldn't walk away any more.
+			if (bumpsInto(s, add_x, add_z, Camera.player_x, Camera.player_z, 0.3)) return false;
+			for (Sprite other : ResourceManager.sprites.values()) {
+				if (other != s && other.collision_radius > 0 && bumpsInto(s, add_x, add_z,
+						other.sprite_x_pos, other.sprite_z_pos, other.collision_radius)) return false;
+			}
+		}
+		double old_floor = Screen.cells[Screen.cellIndexAt(s.sprite_x_pos, s.sprite_z_pos)].floor_height;
+		s.sprite_x_pos += add_x;
+		s.sprite_z_pos += add_z;
+		s.sprite_y_pos += Screen.cells[Screen.cellIndexAt(s.sprite_x_pos, s.sprite_z_pos)].floor_height - old_floor;
+		return true;
+	}
+
+	/** Would this move bring the sprite too close to something round at (x, z)? Moving away is fine. */
+	private boolean bumpsInto(Sprite s, double add_x, double add_z, double x, double z, double radius) {
+		double now = Screen.euclidDist(s.sprite_x_pos, s.sprite_z_pos, x, z);
+		double then = Screen.euclidDist(s.sprite_x_pos + add_x, s.sprite_z_pos + add_z, x, z);
+		return then < s.collision_radius + radius && then < now;
 	}
 
 	// =================================================================== player

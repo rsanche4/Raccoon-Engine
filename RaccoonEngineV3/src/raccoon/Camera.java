@@ -273,9 +273,18 @@ public class Camera implements KeyListener, MouseMotionListener, MouseListener, 
     /**
      * Is the player blocked from moving by (val_to_add_x, val_to_add_z)?
      * update() asks one axis at a time, with a look-ahead of move_speed + buffer_dist so
-     * the player stops just short of things.
+     * the player stops just short of things. Sprites with a collision radius block too.
+     */
+    private boolean isCollisionHorizontal(double val_to_add_x, double val_to_add_z) {
+        return isWayBlocked(player_x, player_y, player_z, val_to_add_x, val_to_add_z)
+                || collisionWithSprites(player_x + val_to_add_x, player_z + val_to_add_z);
+    }
+
+    /**
+     * Does the map block a move from (x, z) by (add_x, add_z)? For the player y is the eye
+     * height, for a sprite (RA:entityMove) it is the middle of the sprite.
      *
-     * The move starts from where the player is NOW, not from the cell worked out at the
+     * The player's move starts from where the player is NOW, not from the cell worked out at the
      * start of the frame: the X part of a move can already have put the player in a new
      * cell before the Z part is asked about.
      *
@@ -284,47 +293,46 @@ public class Camera implements KeyListener, MouseMotionListener, MouseListener, 
      * Stepping from one cell into the next is blocked when:
      *   - the next cell is outside the map
      *   - the grid line between them is solid
-     *   - the next cell's floor is at or above eye height (too high to step up)
-     *   - the next cell's ceiling is at or below eye height (too low to fit under)
-     * Comparing with eye height (player_y) keeps small steps climbable, as before.
-     * Sprites with a collision radius block too.
+     *   - the next cell's floor is at or above y (too high to step up)
+     *   - the next cell's ceiling is at or below y (too low to fit under)
+     * Comparing with y keeps small steps climbable, as before.
      */
-    private boolean isCollisionHorizontal(double val_to_add_x, double val_to_add_z) {
-        double temp_x = player_x + val_to_add_x;
-        double temp_z = player_z + val_to_add_z;
+    static boolean isWayBlocked(double from_x, double y, double from_z, double add_x, double add_z) {
+        double temp_x = from_x + add_x;
+        double temp_z = from_z + add_z;
         // Outside the map there is nowhere to walk, and nothing past the map's edge.
-        if (Screen.cellIndexAt(player_x, player_z) < 0 || Screen.cellIndexAt(temp_x, temp_z) < 0) {
+        if (Screen.cellIndexAt(from_x, from_z) < 0 || Screen.cellIndexAt(temp_x, temp_z) < 0) {
             return true;
         }
-        int x = (int) Math.floor(player_x);
-        int z = (int) Math.floor(player_z);
+        int x = (int) Math.floor(from_x);
+        int z = (int) Math.floor(from_z);
         int target_x = (int) Math.floor(temp_x);
         int target_z = (int) Math.floor(temp_z);
         while (x != target_x) {
             int next_x = x + (target_x > x ? 1 : -1);
-            if (isStepBlocked(Math.max(x, next_x), z, 0, next_x, z)) {
+            if (isStepBlocked(Math.max(x, next_x), z, 0, next_x, z, y)) {
                 return true;
             }
             x = next_x;
         }
         while (z != target_z) {
             int next_z = z + (target_z > z ? 1 : -1);
-            if (isStepBlocked(x, Math.max(z, next_z), 1, x, next_z)) {
+            if (isStepBlocked(x, Math.max(z, next_z), 1, x, next_z, y)) {
                 return true;
             }
             z = next_z;
         }
-        return collisionWithSprites(temp_x, temp_z);
+        return false;
     }
 
     /** Crossing one grid line into the cell (to_x, to_z): is a solid line or that cell in the way? */
-    private boolean isStepBlocked(int line_x, int line_z, int orientation, int to_x, int to_z) {
+    private static boolean isStepBlocked(int line_x, int line_z, int orientation, int to_x, int to_z, double y) {
         Edge edge = Screen.verticals[Screen.lineIndex(line_x, line_z, orientation)];
         if (edge != null && edge.solid) {
             return true;
         }
         Cell to = Screen.cells[to_z * Screen.map_width + to_x];
-        return to.floor_height >= player_y || to.ceil_height <= player_y;
+        return to.floor_height >= y || to.ceil_height <= y;
     }
 
     public void update() {

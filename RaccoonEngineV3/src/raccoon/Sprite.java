@@ -1,5 +1,7 @@
 package raccoon;
 
+import org.luaj.vm2.LuaTable;
+
 public class Sprite {
 
 	String ID;
@@ -14,6 +16,8 @@ public class Sprite {
 	double direction_rad;
 	/** Set from the map file. Only the editor needs it: sprite_y_pos is already worked out. */
 	boolean stand_on_floor = false;
+	/** For scripts to keep things about this sprite in, like its health. See RA:entityData. */
+	LuaTable data = new LuaTable();
 	
 	public Sprite(String ID, double sprite_x_pos, double sprite_y_pos, double sprite_z_pos, double sprite_length, String spritename, String behavior_script, int sprite_brightness, double collision_radius, double direction_rad) {
 		this.ID = ID;
