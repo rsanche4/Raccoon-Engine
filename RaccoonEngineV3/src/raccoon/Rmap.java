@@ -19,8 +19,7 @@ import java.util.LinkedHashMap;
  *
  * FILE LAYOUT
  * -----------
- * The editor's reader/writer (RaccoonMapEditor/rmap_format.js) writes exactly this and
- * makes exactly the same checks, so if you change one, change the other.
+ * readWorld and write below both follow this, so if you change one, change the other.
  *
  *   "RMAP"                       4 byte magic
  *   u16      version             = 1

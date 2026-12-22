@@ -547,7 +547,7 @@ public class RaccoonAPI {
 	/**
 	 * Loads a map from data/maps/ straight away, inside the current frame.
 	 *
-	 * MAP FILES are .rmap files saved by the map editor (RaccoonMapEditor). The layout,
+	 * MAP FILES are .rmap files saved by the map editor (Editor.java). The layout,
 	 * and every check made while reading, are in Rmap.java. In short: a grid
 	 * of 1x1 cells, each with its own heights and four surfaces, optional edge settings
 	 * on grid lines, one boundary surface for the map's outer edge, and the map's sprites.
