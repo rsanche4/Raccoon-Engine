@@ -5,20 +5,38 @@ import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
+/**
+ * One playing sound.
+ *
+ * Java takes up to a tenth of a second to open a sound, and 2 whole seconds to close one that
+ * is still playing. So all of that happens on background threads, and the game never waits.
+ */
 public class Sound implements AutoCloseable {
+    private static final ExecutorService background = Executors.newCachedThreadPool(task -> {
+        Thread thread = new Thread(task, "sound_thread");
+        thread.setDaemon(true);   // doesn't keep the game open
+        return thread;
+    });
+
     private Clip clip;
     private boolean looping;
-    private float volume; 
+    private volatile float volume;
+    /** Has it ended, or been told to stop? */
+    private volatile boolean ended = false;
     
     public Sound(File file, boolean loop, float volume) {
         this.looping = loop;
         this.volume = Math.max(0.0f, Math.min(1.0f, volume));
-        try {
-            playStream(AudioSystem.getAudioInputStream(file));
-        } catch (Exception e) {
-            reportFailure(e);
-        }
+        background.execute(() -> {
+            try {
+                playStream(AudioSystem.getAudioInputStream(file));
+            } catch (Exception e) {
+                reportFailure(e);
+            }
+        });
     }
 
     /**
@@ -29,21 +47,24 @@ public class Sound implements AutoCloseable {
     public Sound(byte[] wav_bytes, boolean loop, float volume) {
         this.looping = loop;
         this.volume = Math.max(0.0f, Math.min(1.0f, volume));
-        try {
-            // AudioSystem needs mark/reset to sniff the format, hence the buffer.
-            playStream(AudioSystem.getAudioInputStream(
-                    new BufferedInputStream(new ByteArrayInputStream(wav_bytes))));
-        } catch (Exception e) {
-            reportFailure(e);
-        }
+        background.execute(() -> {
+            try {
+                // AudioSystem needs mark/reset to sniff the format, hence the buffer.
+                playStream(AudioSystem.getAudioInputStream(
+                        new BufferedInputStream(new ByteArrayInputStream(wav_bytes))));
+            } catch (Exception e) {
+                reportFailure(e);
+            }
+        });
     }
 
-    private void playStream(AudioInputStream audio_stream) {
+    private synchronized void playStream(AudioInputStream audio_stream) {
+        if (ended) return;   // stopped before it could start
         try {
             clip = AudioSystem.getClip();
             clip.open(audio_stream);
             
-            setVolume(volume);
+            applyVolume();
             if (!looping) {
                 clip.addLineListener(event -> {
                     if (event.getType() == LineEvent.Type.STOP && !clip.isRunning()) {
@@ -71,17 +92,21 @@ public class Sound implements AutoCloseable {
         System.err.println("[Sound] Could not play audio (" + e.getClass().getSimpleName()
                 + ": " + e.getMessage() + "). Continuing without sound.");
         clip = null;
+        ended = true;
     }
 
-    /** True while the clip is still playing. */
+    /** True until the sound has ended or was stopped. */
     public boolean isPlaying() {
-        return clip != null && clip.isRunning();
+        return !ended;
     }
     
     public void setVolume(float volume) {
         this.volume = Math.max(0.0f, Math.min(1.0f, volume));
-        
-        if (clip != null && clip.isControlSupported(FloatControl.Type.MASTER_GAIN)) {
+        background.execute(this::applyVolume);
+    }
+
+    private synchronized void applyVolume() {
+        if (clip != null && !ended && clip.isControlSupported(FloatControl.Type.MASTER_GAIN)) {
             FloatControl volume_control = (FloatControl) clip.getControl(FloatControl.Type.MASTER_GAIN);
             float dB = volumeToDecibels(this.volume, volume_control.getMinimum(), volume_control.getMaximum());
             volume_control.setValue(dB);
@@ -100,14 +125,19 @@ public class Sound implements AutoCloseable {
     }
     
     public void stopSound() {
-        if (clip != null && clip.isRunning()) {
-            clip.stop();
-        }
+        close();
     }
     
     @Override
     public void close() {
+        if (ended) return;
+        ended = true;
+        background.execute(this::closeClip);
+    }
+
+    private synchronized void closeClip() {
         if (clip != null) {
+            clip.stop();
             clip.close();
         }
     }

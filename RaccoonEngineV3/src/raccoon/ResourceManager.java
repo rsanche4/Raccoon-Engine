@@ -174,13 +174,9 @@ public class ResourceManager {
 	private static void indexFolder(File data_folder_file) {
 		for (String folder : ALL_FOLDERS) {
 			File dir = new File(data_folder_file, folder);
-			if (!dir.exists() || !dir.isDirectory()) {
-				throw new RuntimeException("[ResourceManager] Fatal: required folder '"
-						+ DATA_FOLDER + "/" + folder + "' does not exist.");
-			}
 			String required = REQUIRED_EXT.get(folder);
 			File[] files = dir.listFiles(File::isFile);
-			if (files == null) continue;
+			if (files == null) continue;   // no such folder: a game without music needs no bgm/
 			for (File f : files) {
 				if (!f.getName().toLowerCase().endsWith(required)) {
 					throw new RuntimeException("[ResourceManager] Fatal: unsupported file format '"
