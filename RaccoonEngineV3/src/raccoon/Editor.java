@@ -6,6 +6,8 @@ import java.awt.Color;
 import java.awt.Graphics;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseWheelEvent;
@@ -16,6 +18,7 @@ import java.awt.image.DataBufferInt;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -26,11 +29,11 @@ import javax.swing.*;
  *
  *   left    - the game's maps. Click one to open it.
  *   top     - the game view: the open map, drawn by Screen exactly as the game draws it.
- *             Hold the right mouse button to look around. W A S D move, Space and Ctrl
- *             go up and down (the game's own fly mode, see Camera). Click a sprite to
+ *             Hold the right mouse button to look around. W A S D move, Space and C go
+ *             up and down (the game's own fly mode, see Camera). Click a sprite to
  *             select it, drag it along the floor, and turn the wheel to resize it.
  *   bottom  - the map from above, where you paint cells and edges (MapView).
- *   right   - the settings of the selected sprite, or of the cells or edges to paint.
+ *   right   - the settings of the map, the selected sprite, or the cells or edges to paint.
  *
  * Scripts never run in here, so whatever they add only shows up in the game itself (Play).
  *
@@ -51,6 +54,14 @@ public class Editor {
 	private String map_name = null;
 	/** Are there changes that Save hasn't written yet? */
 	private boolean unsaved = false;
+
+	/** The map as it was before each edit, newest first, and the same for edits taken back. */
+	private final ArrayDeque<Rmap.World> undo_steps = new ArrayDeque<>();
+	private final ArrayDeque<Rmap.World> redo_steps = new ArrayDeque<>();
+	/** A copy of the map from before the edit going on now. */
+	private Rmap.World before_edit = null;
+	/** When the edit going on now last changed something, in milliseconds. 0 = no edit going on. */
+	private long last_change = 0;
 
 	/** The sprite the settings panel shows, or null. */
 	Sprite selected = null;
@@ -76,11 +87,13 @@ public class Editor {
 	private final DefaultListModel<String> map_names = new DefaultListModel<>();
 	private final JList<String> map_list = new JList<>(map_names);
 	private final JLabel status = new JLabel(" ");
+	private final MapPanel map_panel = new MapPanel(this);
 	private final SpritePanel sprite_panel = new SpritePanel(this);
 	final CellPanel cell_panel = new CellPanel(this);
 	final EdgePanel edge_panel = new EdgePanel(this);
-	/** Holds the three panels and shows the one that goes with the tool. */
+	/** Holds the four panels and shows one of them. See showPanel. */
 	private final JPanel panels = new JPanel(new CardLayout());
+	private SettingsPanel shown_panel = map_panel;
 	private final JPanel game_view = new JPanel() {
 		@Override
 		protected void paintComponent(Graphics g) {
@@ -101,21 +114,26 @@ public class Editor {
 		JToolBar tools = new JToolBar();
 		tools.setFloatable(false);
 		addButton(tools, "Open game folder", () -> chooseGameFolder());
+		addButton(tools, "New map", () -> newMap());
 		addButton(tools, "Save", () -> save());
+		addButton(tools, "Undo", () -> undo());
+		addButton(tools, "Redo", () -> redo());
 		addButton(tools, "Play", () -> play());
 		addButton(tools, "Add sprite", () -> addSprite());
 		addButton(tools, "Delete sprite", () -> deleteSprite());
 		tools.addSeparator();
 		ButtonGroup group = new ButtonGroup();
-		addTool(tools, group, "Select", Tool.SELECT, sprite_panel);
-		addTool(tools, group, "Paint cells", Tool.PAINT_CELLS, cell_panel);
-		addTool(tools, group, "Fill cells", Tool.FILL_CELLS, cell_panel);
-		addTool(tools, group, "Paint edges", Tool.PAINT_EDGES, edge_panel);
-		for (SettingsPanel panel : new SettingsPanel[] { sprite_panel, cell_panel, edge_panel }) {
+		addTool(tools, group, "Select", Tool.SELECT);
+		addTool(tools, group, "Paint cells", Tool.PAINT_CELLS);
+		addTool(tools, group, "Fill cells", Tool.FILL_CELLS);
+		addTool(tools, group, "Paint edges", Tool.PAINT_EDGES);
+		for (SettingsPanel panel : new SettingsPanel[] { map_panel, sprite_panel, cell_panel, edge_panel }) {
 			panels.add(new JScrollPane(panel), panel.getClass().getName());
 		}
-		frame.getRootPane().registerKeyboardAction(e -> save(),
-				KeyStroke.getKeyStroke("ctrl S"), JComponent.WHEN_IN_FOCUSED_WINDOW);
+		addShortcut("ctrl S", () -> save());
+		addShortcut("ctrl Z", () -> undo());
+		addShortcut("ctrl Y", () -> redo());
+		addShortcut("ctrl shift Z", () -> redo());
 		game_view.registerKeyboardAction(e -> deleteSprite(),
 				KeyStroke.getKeyStroke("DELETE"), JComponent.WHEN_FOCUSED);
 
@@ -165,19 +183,33 @@ public class Editor {
 		tools.add(button);
 	}
 
-	private void addTool(JToolBar tools, ButtonGroup group, String text, Tool tool, SettingsPanel panel) {
+	private void addShortcut(String keys, Runnable action) {
+		frame.getRootPane().registerKeyboardAction(e -> action.run(),
+				KeyStroke.getKeyStroke(keys), JComponent.WHEN_IN_FOCUSED_WINDOW);
+	}
+
+	private void addTool(JToolBar tools, ButtonGroup group, String text, Tool tool) {
 		JToggleButton button = new JToggleButton(text, tool == this.tool);
 		button.setFocusable(false);
 		button.addActionListener(e -> {
-			if (tool != Tool.SELECT) select(null);
+			select(tool == Tool.SELECT ? selected : null);
 			this.tool = tool;
-			((CardLayout) panels.getLayout()).show(panels, panel.getClass().getName());
+			showPanel();
 			message = tool == Tool.SELECT ? "" : "Shift + click on the map copies what is there.";
 		});
 		game_view.registerKeyboardAction(e -> button.doClick(),
 				KeyStroke.getKeyStroke(Character.forDigit(tool.ordinal() + 1, 10)), JComponent.WHEN_FOCUSED);
 		group.add(button);
 		tools.add(button);
+	}
+
+	/** Shows the panel that goes with the tool and the selection, with up to date values. */
+	private void showPanel() {
+		shown_panel = cell_panel;
+		if (tool == Tool.PAINT_EDGES) shown_panel = edge_panel;
+		if (tool == Tool.SELECT) shown_panel = selected == null ? map_panel : sprite_panel;
+		shown_panel.refresh();
+		((CardLayout) panels.getLayout()).show(panels, shown_panel.getClass().getName());
 	}
 
 	/**
@@ -187,7 +219,19 @@ public class Editor {
 	private void listenToGameView() {
 		game_view.setBackground(Color.BLACK);
 		game_view.setFocusable(true);
-		game_view.addKeyListener(camera);
+		game_view.addKeyListener(new KeyAdapter() {
+			@Override
+			public void keyPressed(KeyEvent e) {
+				if (e.isControlDown()) return;   // a shortcut, not a move
+				if (e.getKeyCode() == KeyEvent.VK_C) e.setKeyCode(KeyEvent.VK_CONTROL);   // Camera's key for down
+				camera.keyPressed(e);
+			}
+			@Override
+			public void keyReleased(KeyEvent e) {
+				if (e.getKeyCode() == KeyEvent.VK_C) e.setKeyCode(KeyEvent.VK_CONTROL);
+				camera.keyReleased(e);
+			}
+		});
 		game_view.addMouseMotionListener(camera);
 		MouseAdapter mouse = new MouseAdapter() {
 			@Override
@@ -267,6 +311,41 @@ public class Editor {
 		map_list.setSelectedIndex(0);   // opens the first map, if there is one
 	}
 
+	/** Asks for a name and a size, saves an empty map with them and opens it. */
+	private void newMap() {
+		if (!okToLeave()) return;
+		JTextField name = new JTextField("new_map");
+		JSpinner width = new JSpinner(new SpinnerNumberModel(50, 1, Screen.LIMIT_MAP_COORD, 1));
+		JSpinner height = new JSpinner(new SpinnerNumberModel(50, 1, Screen.LIMIT_MAP_COORD, 1));
+		Object[] form = { "Name", name, "Width (X)", width, "Height (Z)", height };
+		if (JOptionPane.showConfirmDialog(frame, form, "New map", JOptionPane.OK_CANCEL_OPTION,
+				JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
+			createMap(name.getText().trim(), (int) width.getValue(), (int) height.getValue());
+		}
+	}
+
+	private void createMap(String name, int width, int height) {
+		if (!name.matches("[A-Za-z0-9_-]+")) {
+			showError("A map's name can only have letters, digits, _ and - in it.");
+			return;
+		}
+		File file = new File(ResourceManager.game_folder, "data/maps/" + name + ".rmap");
+		if (file.exists()) {
+			showError("There already is a map called " + name + ".");
+			return;
+		}
+		String texture = texture_names.isEmpty() || texture_names.contains("null.png")
+				? "null.png" : texture_names.get(0);
+		try {
+			Files.write(file.toPath(), Rmap.write(Rmap.newWorld(width, height, texture)));
+		} catch (IOException e) {
+			showError("Could not make the map: " + e.getMessage());
+			return;
+		}
+		openGame(ResourceManager.game_folder);   // finds the new file
+		map_list.setSelectedValue(file.getName(), true);
+	}
+
 	/** Fills a list with the names of a data folder's files, sorted. */
 	private void setNames(ArrayList<String> names, String folder) {
 		names.clear();
@@ -292,11 +371,14 @@ public class Editor {
 			return false;
 		}
 		select(null);
-		world = opened;
 		map_name = name;
-		Screen.installWorld(world);
+		showWorld(opened);
 		setUnsaved(false);
-		map_view.showMap();
+		undo_steps.clear();
+		redo_steps.clear();
+		before_edit = world.copy();
+		last_change = 0;
+		message = "";
 		standIn(Screen.map_width / 2, Screen.map_height / 2);
 		// Start with settings that already fit this map: those of the cell in the middle.
 		cell_panel.pick(Screen.cells[Screen.cellIndexAt(Camera.player_x, Camera.player_z)]);
@@ -304,10 +386,27 @@ public class Editor {
 		return true;
 	}
 
+	/** Puts a map on screen: a new one, or another version of the open one. */
+	private void showWorld(Rmap.World shown) {
+		world = shown;
+		Screen.installWorld(world);
+		map_view.showMap();
+		if (Screen.cellIndexAt(Camera.player_x, Camera.player_z) < 0) {
+			standIn(Screen.map_width / 2, Screen.map_height / 2);
+		}
+		// These are other Sprite objects, so find the selected one again.
+		String id = selected == null ? null : selected.ID;
+		selected = null;
+		for (Sprite s : world.sprites) {
+			if (s.ID.equals(id)) selected = s;
+		}
+		showPanel();
+	}
+
 	/** Writes the open map to its file. Returns false, after saying why, if that didn't work. */
 	private boolean save() {
 		if (world == null) return true;
-		sprite_panel.applyAll();
+		applyTyped();
 		File file = ResourceManager.catalog.get(map_name).file;
 		if (file == null) {
 			showError("This game is packed in data.rpk, so its maps can't be changed.");
@@ -326,7 +425,7 @@ public class Editor {
 
 	/** Offers to save unsaved changes. False means "stay here": Cancel, or the save failed. */
 	private boolean okToLeave() {
-		sprite_panel.applyAll();
+		applyTyped();
 		if (!unsaved) return true;
 		int answer = JOptionPane.showConfirmDialog(frame, "Save the changes to " + map_name + "?",
 				"Raccoon Engine", JOptionPane.YES_NO_CANCEL_OPTION);
@@ -363,19 +462,7 @@ public class Editor {
 		}
 	}
 
-	// ==================================================================== sprites
-
-	void select(Sprite sprite) {
-		sprite_panel.applyAll();   // half-typed text belongs to the old selection
-		selected = sprite;
-		sprite_panel.refresh();
-	}
-
-	/** Call after changing anything about the selected sprite. */
-	void spriteChanged() {
-		message = "";
-		mapChanged();
-	}
+	// ======================================================================= undo
 
 	/** Call after changing anything in the map. Sprites follow the floor they stand on. */
 	void mapChanged() {
@@ -384,15 +471,78 @@ public class Editor {
 			Cell under = Screen.cells[Screen.cellIndexAt(s.sprite_x_pos, s.sprite_z_pos)];
 			s.sprite_y_pos = Rmap.yOnFloor(under, s.sprite_length);
 		}
+		last_change = System.currentTimeMillis();
 		setUnsaved(true);
-		sprite_panel.refresh();
+		showPanel();
 	}
 
-	/** Makes text that was typed in a panel count, even without Enter. */
-	void applyPanels() {
-		sprite_panel.applyAll();
-		cell_panel.applyAll();
-		edge_panel.applyAll();
+	/**
+	 * Makes the edit going on now one undo step. tick() calls this once nothing has changed
+	 * for a moment, so a whole drag or a few turns of the wheel are taken back together.
+	 */
+	void finishEdit() {
+		if (last_change == 0) return;
+		last_change = 0;
+		undo_steps.push(before_edit);
+		redo_steps.clear();
+		before_edit = world.copy();
+		// Up to 100 steps, but fewer for giant maps so they don't fill the memory.
+		int most = Math.max(3, Math.min(100, 20_000_000 / world.cells.length));
+		if (undo_steps.size() > most) undo_steps.removeLast();
+	}
+
+	private void undo() {
+		stepThrough(undo_steps, redo_steps);
+	}
+
+	private void redo() {
+		stepThrough(redo_steps, undo_steps);
+	}
+
+	/** Goes to the newest version of the map in one pile, and puts the current one on the other. */
+	private void stepThrough(ArrayDeque<Rmap.World> from, ArrayDeque<Rmap.World> to) {
+		if (world == null || dragging || map_view.isBusy()) return;
+		applyTyped();
+		finishEdit();
+		if (from.isEmpty()) return;
+		to.push(before_edit);
+		before_edit = from.pop();
+		showWorld(before_edit.copy());
+		setUnsaved(true);
+	}
+
+	/** Grows or shrinks the map. New cells get the settings of the Paint cells panel. */
+	void resizeMap(int width, int height) {
+		int sprites = world.sprites.size();
+		showWorld(world.resized(width, height, cell_panel.brush));
+		int lost = sprites - world.sprites.size();
+		message = lost == 0 ? "" : lost + " sprites were outside the new size. Undo brings them back.";
+	}
+
+	// ==================================================================== sprites
+
+	void select(Sprite sprite) {
+		applyTyped();   // half-typed text belongs to the old selection
+		selected = sprite;
+		showPanel();
+	}
+
+	/** Call after changing anything about the selected sprite. */
+	void spriteChanged() {
+		message = "";
+		mapChanged();
+	}
+
+	/** Makes text that was typed in the panel count, even without Enter. */
+	private void applyTyped() {
+		shown_panel.applyAll();
+	}
+
+	/** Call at the start of a click or button that changes the map, so it gets its own undo step. */
+	void startEdit() {
+		game_view.requestFocusInWindow();
+		applyTyped();
+		finishEdit();
 	}
 
 	/** A small picture of an image file for the panels, or null for other files. */
@@ -428,6 +578,7 @@ public class Editor {
 			showError("There are no images in data/sprites yet, so there is nothing to add.");
 			return;
 		}
+		startEdit();
 		int n = 1;
 		while (isIdTaken("sprite_" + n)) n++;
 		Sprite like = selected;
@@ -446,12 +597,12 @@ public class Editor {
 
 	private void deleteSprite() {
 		if (selected == null) return;
+		startEdit();
 		world.sprites.remove(selected);
 		Screen.installWorld(world);
 		message = "Deleted " + selected.ID + ".";
 		selected = null;
-		setUnsaved(true);
-		sprite_panel.refresh();
+		mapChanged();
 	}
 
 	void renameSelected(String id) {
@@ -477,6 +628,7 @@ public class Editor {
 		for (Sprite s : world.sprites) {
 			if (Math.abs(ahead(s) - depth) < 1e-9) hit = s;
 		}
+		startEdit();
 		select(hit);
 		dragging = hit != null;
 		if (dragging) {
@@ -528,6 +680,8 @@ public class Editor {
 
 	private void tick() {
 		camera.update();
+		if (last_change != 0 && !dragging && !map_view.isBusy()
+				&& System.currentTimeMillis() - last_change > 300) finishEdit();
 		try {
 			screen.drawWorld(game_pixels);
 			status.setText(String.format(" x %.2f   y %.2f   z %.2f   direction %.2f      %s",

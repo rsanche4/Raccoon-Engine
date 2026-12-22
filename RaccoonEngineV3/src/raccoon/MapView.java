@@ -42,6 +42,8 @@ public class MapView extends JPanel {
 	private double mouse_x;
 	private double mouse_z;
 	private boolean painting = false;
+	/** Has painting changed anything the editor hasn't been told about? */
+	private boolean painted = false;
 	/** Is the left button holding the selected sprite? If so, how far from its middle. */
 	private boolean dragging = false;
 	private double grab_x;
@@ -108,7 +110,7 @@ public class MapView extends JPanel {
 	// =================================================================== the tools
 
 	private void press(boolean pick) {
-		editor.applyPanels();
+		editor.startEdit();
 		if (editor.tool == Editor.Tool.SELECT) {
 			grabSprite();
 		} else if (pick) {
@@ -118,7 +120,7 @@ public class MapView extends JPanel {
 		} else {
 			painting = true;
 			paintAt(mouse_x, mouse_z);
-			editor.mapChanged();
+			tellEditor();
 		}
 	}
 
@@ -151,7 +153,7 @@ public class MapView extends JPanel {
 		for (int i = 1; i <= steps; i++) {
 			paintAt(old_x + (mouse_x - old_x) * i / steps, old_z + (mouse_z - old_z) * i / steps);
 		}
-		editor.mapChanged();
+		tellEditor();
 	}
 
 	private void paintAt(double x, double z) {
@@ -169,12 +171,20 @@ public class MapView extends JPanel {
 		Screen.cells[index] = Rmap.copyCell(editor.cell_panel.brush);
 		Screen.refreshCellLines(x, z);
 		drawCell(x, z);
+		painted = true;
 	}
 
 	private void paintEdge(int line) {
 		Edge brush = editor.edge_panel.brush;
+		if (Screen.verticals[line] == null && brush.isEmpty()) return;   // nothing to clear
 		Screen.verticals[line] = brush.isEmpty() ? null : brush.copy();
 		Screen.refreshLine(lineX(line), lineZ(line), line % 2);
+		painted = true;
+	}
+
+	private void tellEditor() {
+		if (painted) editor.mapChanged();
+		painted = false;
 	}
 
 	/** Paints the clicked cell and every connected cell that looks the same as it. */
@@ -196,7 +206,7 @@ public class MapView extends JPanel {
 			if (z > 0) to_do.push(index - Screen.map_width);
 			if (z < Screen.map_height - 1) to_do.push(index + Screen.map_width);
 		}
-		editor.mapChanged();
+		tellEditor();
 	}
 
 	/**
@@ -226,15 +236,23 @@ public class MapView extends JPanel {
 
 	// ===================================================================== drawing
 
-	/** Shows the map that was just opened, or nothing if there is none. */
+	/** Is the left button painting or dragging something right now? */
+	public boolean isBusy() {
+		return painting || dragging;
+	}
+
+	/** Draws the open map from scratch, or nothing if there is none. A new size resets the zoom. */
 	public void showMap() {
 		averages.clear();
+		boolean same_size = editor.world != null && image != null
+				&& image.getWidth() == Screen.map_width && image.getHeight() == Screen.map_height;
 		image = null;
 		if (editor.world == null) return;
 		image = new BufferedImage(Screen.map_width, Screen.map_height, BufferedImage.TYPE_INT_RGB);
 		for (int z = 0; z < Screen.map_height; z++) {
 			for (int x = 0; x < Screen.map_width; x++) drawCell(x, z);
 		}
+		if (same_size) return;
 		zoom = 1;
 		center_x = Screen.map_width / 2.0;
 		center_z = Screen.map_height / 2.0;

@@ -27,6 +27,13 @@ public class Sprite {
 		this.collision_radius = collision_radius;
 		this.direction_rad = direction_rad;
 	}
+
+	public Sprite copy() {
+		Sprite s = new Sprite(ID, sprite_x_pos, sprite_y_pos, sprite_z_pos, sprite_length, spritename,
+				behavior_script, sprite_brightness, collision_radius, direction_rad);
+		s.stand_on_floor = stand_on_floor;
+		return s;
+	}
 	
 }
 

@@ -75,6 +75,88 @@ public class Rmap {
 		public double boundary_tiled;
 		public boolean boundary_skip_texture;
 		public ArrayList<Sprite> sprites = new ArrayList<>();
+
+		/**
+		 * A copy to go back to with Undo. It shares the cells and edges themselves, which is
+		 * fine because the editor never changes one: it puts a new one in its place.
+		 */
+		public World copy() {
+			World w = new World();
+			w.map_width = map_width;
+			w.map_height = map_height;
+			w.cells = cells.clone();
+			w.verticals = verticals.clone();
+			w.line_active = line_active.clone();
+			w.boundary_texture = boundary_texture;
+			w.boundary_brightness = boundary_brightness;
+			w.boundary_tiled = boundary_tiled;
+			w.boundary_skip_texture = boundary_skip_texture;
+			for (Sprite s : sprites) w.sprites.add(s.copy());
+			return w;
+		}
+
+		/**
+		 * This map in another size. Cells keep their place from the bottom left corner, new
+		 * ones are copies of fill, and edges and sprites that no longer fit are left out.
+		 */
+		public World resized(int width, int height, Cell fill) {
+			World w = copy();
+			w.map_width = width;
+			w.map_height = height;
+			w.cells = new Cell[width * height];
+			w.verticals = new Edge[(width + 1) * (height + 1) * 2];
+			for (int z = 0; z < height; z++) {
+				for (int x = 0; x < width; x++) {
+					boolean is_new = x >= map_width || z >= map_height;
+					w.cells[z * width + x] = is_new ? copyCell(fill) : cells[z * map_width + x];
+					if (is_new) continue;
+					for (int orientation = 0; orientation <= 1; orientation++) {
+						if (!isInteriorLine(width, height, x, z, orientation)) continue;
+						w.verticals[Screen.lineSlot(width, x, z, orientation)] =
+								verticals[Screen.lineSlot(map_width, x, z, orientation)];
+					}
+				}
+			}
+			w.sprites.removeIf(s -> s.sprite_x_pos >= width || s.sprite_z_pos >= height);
+			w.findActiveLines();
+			return w;
+		}
+
+		/** Works out which lines the renderer has to stop at. */
+		private void findActiveLines() {
+			line_active = new boolean[verticals.length];
+			for (int z = 0; z <= map_height; z++) {
+				for (int x = 0; x <= map_width; x++) {
+					if (z < map_height) {
+						line_active[Screen.lineSlot(map_width, x, z, 0)] =
+								Screen.isLineActive(cells, verticals, map_width, map_height, x, z, 0);
+					}
+					if (x < map_width) {
+						line_active[Screen.lineSlot(map_width, x, z, 1)] =
+								Screen.isLineActive(cells, verticals, map_width, map_height, x, z, 1);
+					}
+				}
+			}
+		}
+	}
+
+	/** An empty map: a flat floor, a ceiling 4 cells up, and one texture everywhere. */
+	public static World newWorld(int width, int height, String texture) {
+		Cell plain = new Cell();
+		plain.ceil_height = 4;
+		plain.floor_texture = plain.ceil_texture = plain.lower_texture = plain.upper_texture = texture;
+		plain.floor_brightness = plain.ceil_brightness = Table.NUM_LIGHT_LEVELS / 2;
+		plain.lower_brightness = plain.upper_brightness = Table.NUM_LIGHT_LEVELS / 2;
+		plain.floor_tiled = plain.ceil_tiled = plain.lower_tiled = plain.upper_tiled = 1;
+
+		World w = new World();   // 0 x 0 cells, then grown to size
+		w.cells = new Cell[0];
+		w.verticals = new Edge[0];
+		w.line_active = new boolean[0];
+		w.boundary_texture = texture;
+		w.boundary_brightness = Table.NUM_LIGHT_LEVELS / 2;
+		w.boundary_tiled = 1;
+		return w.resized(width, height, plain);
 	}
 
 	public static World read(byte[] data) throws IOException {
@@ -239,19 +321,8 @@ public class Rmap {
 			throw new IOException("The file is damaged: there are extra bytes after the \"END!\" footer.");
 		}
 
-		// Which lines the renderer has to stop at. Worked out here, on whatever thread is
-		// loading, so the swap on the game thread stays instant.
-		w.line_active = new boolean[w.verticals.length];
-		for (int z = 0; z <= height; z++) {
-			for (int x = 0; x <= width; x++) {
-				if (z < height) {
-					w.line_active[Screen.lineSlot(width, x, z, 0)] = Screen.isLineActive(w.cells, w.verticals, width, height, x, z, 0);
-				}
-				if (x < width) {
-					w.line_active[Screen.lineSlot(width, x, z, 1)] = Screen.isLineActive(w.cells, w.verticals, width, height, x, z, 1);
-				}
-			}
-		}
+		// Done here, on whatever thread is loading, so the swap on the game thread stays instant.
+		w.findActiveLines();
 		return w;
 	}
 
