@@ -24,7 +24,7 @@ local SHORTEST_WAIT = 40                -- and at the hardest
 local NEAREST       = 9                 -- a ghost starts this many steps from you, or more
 local FURTHEST      = 26
 local SHOT_RANGE    = 22
-local SPREAD        = 0.07              -- how much wider a shot gets with every step of distance
+local SHOT_WIDTH    = 0.4               -- how far beside the middle of a ghost a shot still hits it
 local MOVE_SPEED    = 0.08              -- how fast you walk
 local FIRST_HEART   = 25                -- ghosts to shoot for the first bonus heart
 local HEART_MORE    = 10                -- and how many more each next one takes: 25, then 35, then 45
@@ -113,7 +113,7 @@ local function shoot()
             local dx, dz = ghost.x - x, ghost.z - z
             local ahead = dx * math.cos(direction) + dz * math.sin(direction)
             local aside = dx * math.sin(direction) - dz * math.cos(direction)
-            if ahead > 0 and math.abs(aside) < 0.4 + ahead * SPREAD
+            if ahead > 0 and math.abs(aside) < SHOT_WIDTH
                and RA:worldCanSee(x, y, z, ghost.x, ghost.y, ghost.z) then
                 RA:entityRemoveSprite(id)
                 kills = kills + 1
@@ -121,17 +121,15 @@ local function shoot()
                 addPuff(ghost.x, ghost.y, ghost.z, 200, "pop.png")
                 RA:storeSet("score", RA:storeGet("score") + 1)
                 RA:audioPlaySE("arena_pop.wav", false, 0.8)
+                break                           -- one ghost per shot, the nearest
             end
         end
     end
-    -- Smoke where the pellets hit the walls.
-    for i = -2, 2 do
-        local hit = RA:worldRaycast(x, y, z, direction + i * SPREAD / 2, SHOT_RANGE, "")
-        if hit.type == "wall" then
-            local back = 0.1            -- a little in front of the wall, or it would be hidden in it
-            addPuff(hit.x - math.cos(direction) * back, y + (math.random() - 0.5) * 0.4,
-                    hit.z - math.sin(direction) * back, 50, "puff.png")
-        end
+    -- Smoke where the shot hits a wall.
+    local hit = RA:worldRaycast(x, y, z, direction, SHOT_RANGE, "")
+    if hit.type == "wall" then
+        local back = 0.1                -- a little in front of the wall, or it would be hidden in it
+        addPuff(hit.x - math.cos(direction) * back, y, hit.z - math.sin(direction) * back, 50, "puff.png")
     end
 end
 
