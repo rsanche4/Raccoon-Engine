@@ -4,16 +4,18 @@
 --   gun.lua      the shotgun: firing, reloading, drawing it
 --   weather.lua  rain, snow and embers
 --   path.lua     how ghosts find you
---   ghost.lua, puff.lua, flicker.lua   run once for every ghost, puff of smoke and torch
+--   ui.lua       letters, bars and panels
+--   hurt.lua     claw marks and red when you get hit
+--   ghost.lua, puff.lua, heart.lua, flicker.lua   run once for every ghost, puff of smoke, heart and torch
 
 local map = RA:scriptImport("maps.lua")[RA:storeGet("map")]
 local gun = RA:scriptImport("gun.lua")
 local weather = RA:scriptImport("weather.lua")
 local path = RA:scriptImport("path.lua")
+local ui = RA:scriptImport("ui.lua")
+local hurt = RA:scriptImport("hurt.lua")
 
 local W, H = RA:uiScreenWidth(), RA:uiScreenHeight()
-local FONT = "system_font.ttf"
-local BLACK, RED = 0, 15 * 256          -- palette colours are red * 256 + green * 16 + blue, each 0 to 15
 
 -- Change these to make the game easier or harder.
 local MAX_GHOSTS    = 25
@@ -23,12 +25,16 @@ local NEAREST       = 9                 -- a ghost starts this many steps from y
 local FURTHEST      = 26
 local SHOT_RANGE    = 22
 local SPREAD        = 0.07              -- how much wider a shot gets with every step of distance
+local MOVE_SPEED    = 0.08              -- how fast you walk
+local FIRST_HEART   = 25                -- ghosts to shoot for the first bonus heart
+local HEART_MORE    = 10                -- and how many more each next one takes: 25, then 35, then 45
 
 local frame = 0
 local ghosts_made, puffs_made = 0, 0    -- for their ids
 local next_ghost = 60
+local kills, heart_gap, next_heart = 0, FIRST_HEART, FIRST_HEART
+local message_frames, last_message = 0, ""
 local last_health = 100
-local hurt_frames = 0
 local game_over = false
 
 local function removeSprites()
@@ -38,14 +44,19 @@ end
 removeSprites()
 RA:worldLoadMap(map.file)
 RA:worldSetSkybox(map.sky, 0.5)
+RA:worldClearFog()                      -- from the last map
+if map.fog then RA:worldSetFog(map.fog.color, map.fog.near, map.fog.far) end
 RA:playerSetPosition(map.x, RA:worldGetCellFloorHeight(math.floor(map.x), math.floor(map.z)) + 1, map.z, map.direction)
 RA:playerSetWalk(1.0, 0, 0)
+RA:playerSetMoveSpeed(MOVE_SPEED)        -- game over sets it to 0
 RA:audioPlayBGM("game.wav", true, 0.9)
 if map.sound then RA:audioPlaySE(map.sound, true, 0.85) end   -- waves, rain, wind
 RA:storeSet("score", 0)
 RA:storeSet("health", 100)
+RA:storeSet("message", "")              -- shown for 2 seconds, or for as long as there is a heart
 path.load()
 gun.start()
+hurt.start()
 weather.start(map.weather, map.sky)
 if map.start then map.start() end
 
@@ -76,6 +87,17 @@ local function addGhost()
     end
 end
 
+-- The reward for surviving: it comes out of the ghost you just shot.
+local function addHeart(x, z)
+    RA:entityRemoveSprite("heart")              -- the last one, if it is still there
+    RA:entityUpsertSprite("heart", x, RA:worldGetCellFloorHeight(math.floor(x), math.floor(z)) + 0.8, z, 300, 0.5,
+                          "heart.png", "heart.lua", 0, 0)
+    RA:audioPlaySE("heart_new.wav", false, 0.95)
+    RA:storeSet("message", "GRAB THE HEART")
+    heart_gap = heart_gap + HEART_MORE
+    next_heart = kills + heart_gap
+end
+
 local function addPuff(x, y, z, size, image)
     puffs_made = puffs_made + 1
     RA:entityUpsertSprite("puff" .. puffs_made, x, y, z, size, 0.5, image, "puff.lua", 0, 0)
@@ -94,6 +116,8 @@ local function shoot()
             if ahead > 0 and math.abs(aside) < 0.4 + ahead * SPREAD
                and RA:worldCanSee(x, y, z, ghost.x, ghost.y, ghost.z) then
                 RA:entityRemoveSprite(id)
+                kills = kills + 1
+                if kills >= next_heart then addHeart(ghost.x, ghost.z) end
                 addPuff(ghost.x, ghost.y, ghost.z, 200, "pop.png")
                 RA:storeSet("score", RA:storeGet("score") + 1)
                 RA:audioPlaySE("arena_pop.wav", false, 0.8)
@@ -111,30 +135,28 @@ local function shoot()
     end
 end
 
-local function centred(text, y, brightness)
-    RA:uiText(text, math.floor((W - RA:uiTextWidth(text, FONT)) / 2), y, FONT, brightness)
+local function drawHud()
+    local health = RA:storeGet("health")
+    RA:uiDraw("icon_ghost.png", 10, 8, 1, 0.5)
+    ui.text(tostring(math.floor(RA:storeGet("score"))), 48, 8, 2)
+    ui.bar(W - 146, 14, health)
+    local beat = health <= 30 and frame % 30 < 8 and 3 or 0      -- the heart jumps when you are nearly dead
+    RA:uiDraw("icon_heart.png", W - 186, 8 - beat, 1, 0.5)
 end
 
-local function drawHud()
-    local score = "SCORE " .. math.floor(RA:storeGet("score"))
-    local health = "HEALTH " .. math.floor(RA:storeGet("health"))
-    local health_width = RA:uiTextWidth(health, FONT)
-    RA:uiFillRect(8, 8, RA:uiTextWidth(score, FONT) + 16, 28, BLACK, 0.5)
-    RA:uiText(score, 16, 12, FONT, 1)
-    RA:uiFillRect(W - health_width - 24, 8, health_width + 16, 28, BLACK, 0.5)
-    RA:uiText(health, W - health_width - 16, 12, FONT, 1)
-    RA:uiFillRect(W / 2 - 1, H / 2 - 6, 2, 12, BLACK, 1)     -- brightness 1 makes any colour white
-    RA:uiFillRect(W / 2 - 6, H / 2 - 1, 12, 2, BLACK, 1)
-    if hurt_frames > 0 then                                  -- a red frame after a hit
-        RA:uiFillRect(0, 0, W, 6, RED, 0.5)
-        RA:uiFillRect(0, H - 6, W, 6, RED, 0.5)
-        RA:uiFillRect(0, 0, 6, H, RED, 0.5)
-        RA:uiFillRect(W - 6, 0, 6, H, RED, 0.5)
-    end
+local function drawMessage()
+    local message = RA:storeGet("message")
+    if message ~= last_message then message_frames = 0 end
+    last_message = message
+    if message == "" then return end
+    message_frames = message_frames + 1
+    ui.centred(message, W / 2, 70, 2, message_frames % 20 < 10 and 0.5 or 0.85)     -- flashes white
+    if message_frames > 120 and not RA:entityGet("heart") then RA:storeSet("message", "") end
 end
 
 local function endGame()
     game_over = true
+    RA:playerSetMoveSpeed(0)
     if map.sound then RA:audioStopSE(map.sound) end
     removeSprites()
     local best = "best " .. map.file
@@ -150,10 +172,15 @@ end
 
 function update()
     if game_over then
-        RA:uiFillRect(170, 170, W - 340, 130, BLACK, 0.5)
-        centred("GAME OVER", 190, 1)
-        centred("Score: " .. math.floor(RA:storeGet("score")), 220, 1)
-        centred("Press ENTER", 260, 0.8)
+        RA:uiDraw("title.png", 0, 0, 1, 0.15)            -- covers the map
+        ui.panel(150, 206, W - 300, 220)
+        ui.centred("GAME OVER", W / 2, 224, 2)
+        local score = tostring(math.floor(RA:storeGet("score")))
+        local left = math.floor((W - 44 - ui.width(score, 2)) / 2)
+        RA:uiDraw("icon_ghost.png", left, 278, 1, 0.5)
+        ui.text(score, left + 44, 278, 2)
+        ui.centred("BEST " .. math.floor(RA:storeGet("best " .. map.file) or 0), W / 2, 332, 1)
+        ui.key("ENTER", "MAPS", 242, 374)
         if RA:inputGetKeyStatus(true, "enter") or RA:inputGetKeyStatus(true, "esc") then backToMenu() end
         return
     end
@@ -176,12 +203,14 @@ function update()
 
     -- Ghosts and lava lower the health. Notice it here.
     local health = RA:storeGet("health")
-    if health < last_health then hurt_frames = 15 end
+    if health < last_health then hurt.hit(last_health - health) end
     last_health = health
-    hurt_frames = hurt_frames - 1
+    hurt.update()
 
     weather.draw()
     gun.draw()
+    hurt.draw()
     drawHud()
+    drawMessage()
     if health <= 0 then endGame() end
 end

@@ -19,7 +19,10 @@ public class JavaSwingRenderer implements Renderer {
         panel = new JPanel() {
             @Override
             protected void paintComponent(Graphics g) {
-                g.drawImage(image, 0, 0, null);
+                // Never while render() is writing the next frame.
+                synchronized (image) {
+                    g.drawImage(image, 0, 0, null);
+                }
             }
         };
         panel.setPreferredSize(new Dimension(Table.USER_SCREEN_SIZE_W, Table.USER_SCREEN_SIZE_H));
@@ -35,19 +38,21 @@ public class JavaSwingRenderer implements Renderer {
 
     @Override
     public void render(int[] game_pixels) {
-    	for (int y = 0; y < Table.render_h; y++) {
-            int screen_y = Table.screen_y[y];
-            int src_offset = Table.src_offset[y];
-            for (int x = 0; x < Table.render_w; x++) {
-            	int color = game_pixels[src_offset + Table.src_x[x]];
-            	int i = screen_y + x;
-            	if (color>=0) {
-            		pixels[i] = Table.PALETTE[color];
-            	} else {
-            		pixels[i] = Table.PALETTE[0];
-            	}
-            }
-        }
+    	synchronized (image) {
+	    	for (int y = 0; y < Table.render_h; y++) {
+	            int screen_y = Table.screen_y[y];
+	            int src_offset = Table.src_offset[y];
+	            for (int x = 0; x < Table.render_w; x++) {
+	            	int color = game_pixels[src_offset + Table.src_x[x]];
+	            	int i = screen_y + x;
+	            	if (color>=0) {
+	            		pixels[i] = Table.PALETTE[color];
+	            	} else {
+	            		pixels[i] = Table.PALETTE[0];
+	            	}
+	            }
+	        }
+    	}
         panel.repaint();
     }
 }

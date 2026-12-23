@@ -1,9 +1,9 @@
 -- gun.lua: the double-barrelled shotgun. It fires twice, then you press R.
 
+local ui = RA:scriptImport("ui.lua")
 local gun = {}
 
 local W, H = RA:uiScreenWidth(), RA:uiScreenHeight()
-local FONT = "system_font.ttf"
 local LEFT, TOP = W / 2 - 170, H - 200
 local RELOAD_FRAMES = 60
 
@@ -57,15 +57,8 @@ function gun.draw()
     local y = TOP + down + kick
     if wait > 14 then RA:uiDraw("gun_flash.png", W / 2 - 90, y - 66, 2, 0.5) end
     RA:uiDraw(picture, LEFT, y, 2, 0.5)
-
-    for i = 1, 2 do
-        RA:uiDraw("shell.png", W - 80 + i * 24 - 24, H - 62, 1.5, i <= shells and 0.5 or 0.12)
-    end
     if shells == 0 and reloading == 0 and frame % 30 < 20 then
-        local text = "RELOAD!  PRESS R"
-        local width = RA:uiTextWidth(text, FONT)
-        RA:uiFillRect((W - width) / 2 - 10, 300, width + 20, 28, 15 * 256, 0.35)
-        RA:uiText(text, (W - width) / 2, 304, FONT, 1)
+        ui.key("R", "RELOAD", 254, 300)
     end
 end
 

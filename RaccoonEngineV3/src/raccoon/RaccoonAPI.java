@@ -417,6 +417,17 @@ public class RaccoonAPI {
 		Screen.sky_offset = offset;
 	}
 
+	/** Fog in a palette colour. It starts at near and hides everything from far on, the sky too. */
+	public void worldSetFog(int color, double near, double far) {
+		systemLog("Setting fog from " + near + " to " + far + ".", "worldSetFog");
+		Screen.setFog(Math.max(0, Math.min(Table.NUM_COLORS - 1, color)), near, far);
+	}
+
+	public void worldClearFog() {
+		systemLog("Clearing fog.", "worldClearFog");
+		Screen.clearFog();
+	}
+
 	/** Sprites further away than this are not drawn at all. */
 	public void worldSetSpriteRenderDistance(double dist) {
 		systemLog("Setting sprite render distance to " + dist + ".", "worldSetSpriteRenderDistance");

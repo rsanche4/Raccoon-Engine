@@ -72,6 +72,7 @@ local arena = { name = "THE ARENA", file = "arena.rmap", picture = "map_arena.pn
 
 local cabin = { name = "SNOWY CABIN", file = "cabin.rmap", picture = "map_cabin.png", sky = "snow_sky.png",
                 sound = "wind.wav", weather = "snow", ghosts = { "ghost_cyan.png", "ghost_green.png" },
+                fog = { color = 12 * 256 + 13 * 16 + 14, near = 4, far = 22 },
                 x = 20.5, z = 9, direction = 1.57 }
 
 -- Standing in the lava hurts.

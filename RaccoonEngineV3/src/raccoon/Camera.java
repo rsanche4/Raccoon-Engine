@@ -197,7 +197,7 @@ public class Camera implements KeyListener, MouseMotionListener, MouseListener, 
             if (e.getButton() == MouseEvent.BUTTON1) DOWN_SET.add(VK_MOUSE_LEFT);
             if (e.getButton() == MouseEvent.BUTTON3) DOWN_SET.add(VK_MOUSE_RIGHT);
         }
-        if (!mouseCaptured) captureMouse(e);
+        if (!mouseCaptured) captureMouse(e.getComponent(), e.getLocationOnScreen());
     }
 
     @Override
@@ -243,10 +243,20 @@ public class Camera implements KeyListener, MouseMotionListener, MouseListener, 
         }
     }
 
-    private void captureMouse(MouseEvent e) {
+    /** Hides the pointer and holds it at this place on the screen, so moving the mouse looks around. */
+    private void captureMouse(Component comp, Point place) {
         mouseCaptured = true;
-        lastMousePos = new Point(e.getXOnScreen(), e.getYOnScreen());
-        e.getComponent().setCursor(invisibleCursor);
+        lastMousePos = place;
+        comp.setCursor(invisibleCursor);
+    }
+
+    /** The same without a click, in the middle of the game. */
+    public void captureMouse(Component comp) {
+        if (mouseCaptured || robot == null || !comp.isShowing()) return;
+        Point middle = comp.getLocationOnScreen();
+        middle.translate(comp.getWidth() / 2, comp.getHeight() / 2);
+        robot.mouseMove(middle.x, middle.y);
+        captureMouse(comp, middle);
     }
 
     public void releaseMouse(Component comp) {

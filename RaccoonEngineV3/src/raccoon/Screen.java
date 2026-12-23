@@ -39,6 +39,13 @@ public class Screen {
 	public static int sky_offset = 0;
 	public static int skybox_brightness = 31;
 
+	/** Every colour at every step into the fog, like Table.SHADE_TABLE. null = no fog. */
+	private static int[][] fog_table = null;
+	private static final int FOG_STEPS = 16;
+	private static int fog_color;
+	private static double fog_near;
+	private static double fog_steps_per_cell;
+
 	/** Sprites past this distance are skipped entirely. RA:worldSetSpriteRenderDistance. */
 	public static double sprite_render_distance = 64.0;
 
@@ -47,6 +54,42 @@ public class Screen {
 
 	public Screen() {
 		this.depth_buffer = new double[Main.GAME_WID * Main.GAME_HEI];
+	}
+
+	// ===================================================================== fog
+
+	/** Mixes all the colours once, here, so drawing a pixel only has to look one up. */
+	public static void setFog(int color, double near, double far) {
+		int[][] table = new int[FOG_STEPS + 1][Table.NUM_COLORS];
+		int fog = Table.PALETTE[color];
+		for (int step = 0; step <= FOG_STEPS; step++) {
+			double t = (double) step / FOG_STEPS;
+			for (int i = 0; i < Table.NUM_COLORS; i++) {
+				int c = Table.PALETTE[i];
+				table[step][i] = Table.findClosestColorIndex(
+						mix(c >> 16 & 0xFF, fog >> 16 & 0xFF, t),
+						mix(c >> 8 & 0xFF, fog >> 8 & 0xFF, t),
+						mix(c & 0xFF, fog & 0xFF, t));
+			}
+		}
+		fog_color = color;
+		fog_near = near;
+		fog_steps_per_cell = FOG_STEPS / Math.max(0.01, far - near);
+		fog_table = table;
+	}
+
+	public static void clearFog() {
+		fog_table = null;
+	}
+
+	private static int mix(int from, int to, double t) {
+		return (int) Math.round(from + (to - from) * t);
+	}
+
+	/** A colour as it looks through the fog from this far away. */
+	private static int fogged(int color, double dist) {
+		if (fog_table == null || dist <= fog_near || color < 0) return color;
+		return fog_table[Math.min(FOG_STEPS, (int) ((dist - fog_near) * fog_steps_per_cell))][color];
 	}
 
 	// ============================================================ grid helpers
@@ -455,7 +498,7 @@ public class Screen {
 			double tile_x = figureOutTile(full_euclid_dist, full_euclid_minus_perp_dist, start_x, player_x) / tile_scale;
 			double tile_z = figureOutTile(full_euclid_dist, full_euclid_minus_perp_dist, start_z, player_z) / tile_scale;
 			depth_buffer[i] = perp_dist;
-			game_pixels[i] = getTextureTileColor(tile_x, tile_z, tex, brightness);
+			game_pixels[i] = fogged(getTextureTileColor(tile_x, tile_z, tex, brightness), perp_dist);
 		}
 	}
 
@@ -470,19 +513,21 @@ public class Screen {
 			int texture_color = tex.pixels[v * tex.IMG_WID + u];
 			if (texture_color >= 0) {
 				depth_buffer[i] = full_euclid_dist;
-				game_pixels[i] = Table.SHADE_TABLE[brightness][texture_color];
+				game_pixels[i] = fogged(Table.SHADE_TABLE[brightness][texture_color], full_euclid_dist);
 			}
 		}
 	}
 
 	/** Fills whatever the world did not cover. */
 	private void drawSky(double dir, int pitch, int[] game_pixels) {
-		if (skybox == null) {
+		// The sky is further away than any fog, so all you see of it is the fog.
+		if (skybox == null || fog_table != null) {
+			int color = fog_table != null ? fog_color : 0;
 			for (int y = 0; y < Main.GAME_HEI; y++) {
 				for (int x = 0; x < Main.GAME_WID; x++) {
 					int i = y * Main.GAME_WID + x;
 					if (game_pixels[i] < 0) {
-						game_pixels[i] = 0;
+						game_pixels[i] = color;
 						depth_buffer[i] = Table.MAX_DOUBLE_VAL;
 					}
 				}
@@ -567,14 +612,15 @@ public class Screen {
 
 			int startx = Math.max(0, start_x_og);
 			int starty = Math.max(0, start_y_og);
-			int endx = Math.min(Main.GAME_WID - 1, end_x_og);
-			int endy = Math.min(Main.GAME_HEI - 1, end_y_og);
+			int endx = Math.min(Main.GAME_WID, end_x_og) - 1;
+			int endy = Math.min(Main.GAME_HEI, end_y_og) - 1;
 
 			// Looked up ONCE per sprite instead of once per pixel.
 			Texture tex = ResourceManager.getImage(entity.spritename);
 			int sprite_size = tex.IMG_HEI;
 			double relative_angle = Math.atan2(player_z - entity.sprite_z_pos,
 					player_x - entity.sprite_x_pos) - entity.direction_rad;
+			relative_angle += Table.DIRECTIONAL_SLICE_ANGLE / 2;   // the front view is centred on the front
 			while (relative_angle < 0) relative_angle += Table.pi2;
 			while (relative_angle >= Table.pi2) relative_angle -= Table.pi2;
 			int directional_frame = (int) (relative_angle / Table.DIRECTIONAL_SLICE_ANGLE);
@@ -591,7 +637,7 @@ public class Screen {
 						int color = tex.pixels[v * tex.IMG_WID + u];
 						if (color >= 0) {
 							depth_buffer[i] = cam_x;
-							game_pixels[i] = Table.SHADE_TABLE[entity.sprite_brightness][color];
+							game_pixels[i] = fogged(Table.SHADE_TABLE[entity.sprite_brightness][color], cam_x);
 						}
 					}
 				}

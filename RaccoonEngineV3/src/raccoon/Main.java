@@ -1,5 +1,7 @@
 package raccoon;
 
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.locks.LockSupport;
@@ -33,6 +35,20 @@ public class Main implements Runnable {
         panel.addMouseListener(camera);
         panel.addMouseMotionListener(camera);
         panel.addMouseWheelListener(camera);
+        // The game has the mouse for as long as its window is in front.
+        panel.addFocusListener(new FocusAdapter() {
+            @Override
+            public void focusGained(FocusEvent e) {
+                camera.captureMouse(panel);
+            }
+
+            @Override
+            public void focusLost(FocusEvent e) {
+                camera.releaseMouse(panel);
+                camera.releaseKeys();
+            }
+        });
+        if (panel.isFocusOwner()) camera.captureMouse(panel);
         panel.setFocusable(true);
         panel.requestFocusInWindow();
         screen = new Screen();
