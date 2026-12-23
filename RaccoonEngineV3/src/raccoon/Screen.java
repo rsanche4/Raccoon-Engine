@@ -629,15 +629,16 @@ public class Screen {
 			for (int y = starty; y <= endy; y++) {
 				for (int x = startx; x <= endx; x++) {
 					int i = y * Main.GAME_WID + x;
-					if (depth_buffer[i] > cam_x) {
+					double distance = cam_x * Table.ray_stretch[x];   // along the ray, like the walls
+					if (depth_buffer[i] > distance) {
 						double spritex = (double) (x - start_x_og) / (end_x_og - start_x_og);
 						double spritey = (double) (y - start_y_og) / (end_y_og - start_y_og);
 						int u = frame_u_offset + (int) ((spritex - Math.floor(spritex)) * sprite_size);
 						int v = (int) ((spritey - Math.floor(spritey)) * sprite_size);
 						int color = tex.pixels[v * tex.IMG_WID + u];
 						if (color >= 0) {
-							depth_buffer[i] = cam_x;
-							game_pixels[i] = fogged(Table.SHADE_TABLE[entity.sprite_brightness][color], cam_x);
+							depth_buffer[i] = distance;
+							game_pixels[i] = fogged(Table.SHADE_TABLE[entity.sprite_brightness][color], distance);
 						}
 					}
 				}

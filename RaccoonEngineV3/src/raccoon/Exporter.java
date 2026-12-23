@@ -5,8 +5,6 @@ import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.StringWriter;
-import java.io.PrintWriter;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystem;
@@ -18,7 +16,6 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.spi.ToolProvider;
 import java.util.stream.Stream;
 import java.util.zip.GZIPInputStream;
 
@@ -118,15 +115,20 @@ public class Exporter {
 
 	/** Has jpackage make a folder with an .exe in it. Returns the folder that one is in. */
 	private static Path windowsApp(String name, Path game, Path work) throws IOException {
-		ToolProvider jpackage = ToolProvider.findFirst("jpackage")
-				.orElseThrow(() -> new IOException("This needs a full JDK, and the editor runs on a smaller Java."));
-		StringWriter output = new StringWriter();
-		PrintWriter out = new PrintWriter(output);
-		int result = jpackage.run(out, out, "--type", "app-image", "--name", name,
-				"--input", game.toString(), "--main-jar", "raccoon.jar", "--main-class", "raccoon.Main",
-				"--add-modules", JAVA_MODULES, "--java-options", "-Draccoon.game=$APPDIR",
-				"--dest", work.resolve("windows").toString());
-		if (result != 0) throw new IOException("jpackage failed: " + output);
+		// Eclipse runs us on a small Java without jpackage. Then the JDK on the PATH has to do it.
+		Path ours = Path.of(System.getProperty("java.home"), "bin", "jpackage.exe");
+		Path output = work.resolve("jpackage.txt");
+		try {
+			int result = new ProcessBuilder(Files.exists(ours) ? ours.toString() : "jpackage",
+					"--type", "app-image", "--name", name,
+					"--input", game.toString(), "--main-jar", "raccoon.jar", "--main-class", "raccoon.Main",
+					"--add-modules", JAVA_MODULES, "--java-options", "-Draccoon.game=$APPDIR",
+					"--dest", work.resolve("windows").toString())
+					.redirectErrorStream(true).redirectOutput(output.toFile()).start().waitFor();
+			if (result != 0) throw new IOException("jpackage failed: " + new String(Files.readAllBytes(output)));
+		} catch (InterruptedException e) {
+			throw new IOException("The export was stopped.");
+		}
 		return work.resolve("windows");
 	}
 

@@ -18,6 +18,8 @@ public class Table {
 	public static int LAST_WID_INDEX = Main.GAME_WID-1;
 	public static double[] screen_x;
 	public static double[] ray_offset;
+	/** How much longer a column's ray is than the distance straight ahead. */
+	public static double[] ray_stretch;
 	public static int half_screen_height = Main.GAME_HEI/2;
 	public static int half_screen_width = Main.GAME_WID/2;
 	public static double scale = Math.min(USER_SCREEN_SIZE_W / Main.GAME_WID, USER_SCREEN_SIZE_H / Main.GAME_HEI);
@@ -40,9 +42,11 @@ public class Table {
     public static void init() {
     	screen_x = new double[Main.GAME_WID];
     	ray_offset = new double[Main.GAME_WID];
+    	ray_stretch = new double[Main.GAME_WID];
     	for (int x = 0; x < Main.GAME_WID; x++) {
     		screen_x[x] = (x + 0.5) - (Main.GAME_WID / 2.0);
     		ray_offset[x] = Math.atan(-screen_x[x] / Camera.retina_dist);
+    		ray_stretch[x] = 1 / Math.cos(ray_offset[x]);
     	}
     	
     	for (int y = 0; y < render_h; y++) {
