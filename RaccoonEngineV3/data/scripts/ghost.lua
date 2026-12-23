@@ -30,5 +30,5 @@ function update(x, y, z, size, light, image, id, radius, direction)
     local turn = (way - (me.face or way) + math.pi) % (2 * math.pi) - math.pi
     me.face = ((me.face or way) + math.max(-TURN, math.min(TURN, turn))) % (2 * math.pi)
     local now = RA:entityGet(id)
-    RA:entityUpsertSprite(id, now.x, now.y, now.z, size, light, image, "ghost.lua", radius, me.face)
+    RA:entityUpsertSprite(id, now.x, now.y, now.z, size, now.light, image, "ghost.lua", radius, me.face)
 end
