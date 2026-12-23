@@ -188,69 +188,58 @@ public class RaccoonAPI {
 	// ==================================================================== audio
 
 	private static Sound bgm = null;
-	private static final HashMap<String, Sound> active_se = new HashMap<>();
+	/** Every sound played so far, by file name. */
+	private static final HashMap<String, Sound> sounds = new HashMap<>();
+
+	private Sound playSound(String name, boolean loop, double volume, String system_call) {
+		Sound sound = sounds.get(name);
+		if (sound == null) {
+			byte[] data = ResourceManager.getSoundBytes(name);
+			if (data == null) {
+				systemLog("Failed! No such sound: " + name, system_call);
+				return null;
+			}
+			sound = new Sound(data);
+			sounds.put(name, sound);
+		}
+		sound.play(loop, (float) volume);
+		return sound;
+	}
 
 	/** Volume is 0.0 to 1.0. It is not even: 0.5 is almost silent. */
 	public void audioPlayBGM(String bgm_name, boolean loop, double volume) {
 		systemLog("Playing BGM " + bgm_name + ".", "audioPlayBGM");
 		audioStopBGM();
-		byte[] data = ResourceManager.getSoundBytes(bgm_name);
-		if (data == null) {
-			systemLog("Failed! No such sound: " + bgm_name, "audioPlayBGM");
-			return;
-		}
-		bgm = new Sound(data, loop, (float) volume);
+		bgm = playSound(bgm_name, loop, volume, "audioPlayBGM");
 	}
 
 	public void audioChangeBGMVol(double volume) {
-		if (bgm != null) {
-			bgm.setVolume((float) volume);
-		}
+		if (bgm != null) bgm.setVolume((float) volume);
 	}
 
 	public void audioStopBGM() {
-		if (bgm != null) {
-			bgm.stopSound();
-			bgm.close();
-			bgm = null;
-		}
+		if (bgm != null) bgm.stop();
+		bgm = null;
 	}
 
-	/** Playing a sound effect that is already going restarts it. */
+	/** Up to 4 of the same sound effect can overlap. A looping one restarts. */
 	public void audioPlaySE(String se_name, boolean loop, double volume) {
-		byte[] data = ResourceManager.getSoundBytes(se_name);
-		if (data == null) {
-			systemLog("Failed! No such sound: " + se_name, "audioPlaySE");
-			return;
-		}
-		audioStopSE(se_name);
-		active_se.put(se_name, new Sound(data, loop, (float) volume));
-		// Drop finished one-shots so the map doesn't grow without bound.
-		active_se.entrySet().removeIf(e -> !e.getValue().isPlaying() && !e.getKey().equals(se_name));
+		playSound(se_name, loop, volume, "audioPlaySE");
 	}
 
 	public void audioChangeSEVol(String se_name, double volume) {
-		Sound s = active_se.get(se_name);
-		if (s != null) {
-			s.setVolume((float) volume);
-		}
+		Sound sound = sounds.get(se_name);
+		if (sound != null) sound.setVolume((float) volume);
 	}
 
 	public void audioStopSE(String se_name) {
-		Sound s = active_se.remove(se_name);
-		if (s != null) {
-			s.stopSound();
-			s.close();
-		}
+		Sound sound = sounds.get(se_name);
+		if (sound != null) sound.stop();
 	}
 
 	public void audioStopAll() {
 		audioStopBGM();
-		for (Sound s : new ArrayList<>(active_se.values())) {
-			s.stopSound();
-			s.close();
-		}
-		active_se.clear();
+		for (Sound sound : sounds.values()) sound.stop();
 	}
 
 	// ======================================================================= ui

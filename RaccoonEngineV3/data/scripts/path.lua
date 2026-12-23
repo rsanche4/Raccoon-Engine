@@ -74,7 +74,7 @@ function path.direction(x, z)
     local go_x, go_z = 0, 0
     for _, side in ipairs(SIDES) do
         local to = cell + side[1] + side[2] * width
-        if ways[cell][to] and steps[to] < steps[cell] then
+        if ways[cell][to] and steps[to] and steps[to] < steps[cell] then
             if go_x == 0 then go_x = side[1] end
             if go_z == 0 then go_z = side[2] end
         end

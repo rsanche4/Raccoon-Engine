@@ -3,129 +3,89 @@ package raccoon;
 import javax.sound.sampled.*;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
-import java.io.File;
-import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** One playing sound. Java is slow at starting and stopping sounds, so that happens in the background. */
-public class Sound implements AutoCloseable {
-    private static final ExecutorService background = Executors.newCachedThreadPool(task -> {
+/**
+ * One sound file, kept open so it can start at once. It is never closed: Java can take 2 seconds
+ * for that, and other sounds have to wait. All the work is done in the background, in order.
+ */
+public class Sound {
+    private static final int MOST_AT_ONCE = 4;
+    private static final ExecutorService background = Executors.newSingleThreadExecutor(task -> {
         Thread thread = new Thread(task, "sound_thread");
         thread.setDaemon(true);   // doesn't keep the game open
         return thread;
     });
 
-    private Clip clip;
-    private boolean looping;
-    private volatile float volume;
-    /** Has it ended, or been told to stop? */
-    private volatile boolean ended = false;
-    
-    public Sound(File file, boolean loop, float volume) {
-        this.looping = loop;
-        this.volume = Math.max(0.0f, Math.min(1.0f, volume));
+    private final byte[] wav_bytes;
+    /** A sound that is played again before it has ended gets another clip, so the two overlap. */
+    private final List<Clip> clips = new ArrayList<>();
+    private boolean looping = false;
+
+    public Sound(byte[] wav_bytes) {
+        this.wav_bytes = wav_bytes;
+    }
+
+    public void play(boolean loop, float volume) {
         background.execute(() -> {
             try {
-                playStream(AudioSystem.getAudioInputStream(file));
+                if (loop || looping) stopClips();
+                looping = loop;
+                Clip clip = freeClip();
+                if (clip == null) return;
+                applyVolume(clip, volume);
+                clip.setFramePosition(0);
+                clip.loop(loop ? Clip.LOOP_CONTINUOUSLY : 0);
             } catch (Exception e) {
-                reportFailure(e);
+                // Without a sound device, the game goes on in silence.
+                System.err.println("[Sound] Could not play audio (" + e.getClass().getSimpleName()
+                        + ": " + e.getMessage() + "). Continuing without sound.");
             }
         });
     }
 
-    /** Plays straight from WAV bytes in memory. */
-    public Sound(byte[] wav_bytes, boolean loop, float volume) {
-        this.looping = loop;
-        this.volume = Math.max(0.0f, Math.min(1.0f, volume));
-        background.execute(() -> {
-            try {
-                // AudioSystem needs mark/reset to sniff the format, hence the buffer.
-                playStream(AudioSystem.getAudioInputStream(
-                        new BufferedInputStream(new ByteArrayInputStream(wav_bytes))));
-            } catch (Exception e) {
-                reportFailure(e);
-            }
-        });
-    }
-
-    private synchronized void playStream(AudioInputStream audio_stream) {
-        if (ended) return;   // stopped before it could start
-        try {
-            clip = AudioSystem.getClip();
-            clip.open(audio_stream);
-            
-            applyVolume();
-            if (!looping) {
-                clip.addLineListener(event -> {
-                    if (event.getType() == LineEvent.Type.STOP && !clip.isRunning()) {
-                        close(); 
-                    }
-                });
-            }
-            
-            if (looping) {
-                clip.loop(Clip.LOOP_CONTINUOUSLY);
-            }
-            
-            clip.start();
-        } catch (Exception e) {
-            // Without a sound device, the game goes on in silence.
-            reportFailure(e);
+    /** A clip that isn't playing, or null if there are too many already. */
+    private Clip freeClip() throws Exception {
+        for (Clip clip : clips) {
+            if (!clip.isRunning()) return clip;
         }
+        if (clips.size() == MOST_AT_ONCE) return null;
+        Clip clip = AudioSystem.getClip();
+        // AudioSystem needs mark/reset to sniff the format, hence the buffer.
+        clip.open(AudioSystem.getAudioInputStream(new BufferedInputStream(new ByteArrayInputStream(wav_bytes))));
+        clips.add(clip);
+        return clip;
     }
 
-    private void reportFailure(Exception e) {
-        System.err.println("[Sound] Could not play audio (" + e.getClass().getSimpleName()
-                + ": " + e.getMessage() + "). Continuing without sound.");
-        clip = null;
-        ended = true;
+    public void stop() {
+        background.execute(this::stopClips);
     }
 
-    /** True until the sound has ended or was stopped. */
-    public boolean isPlaying() {
-        return !ended;
-    }
-    
-    public void setVolume(float volume) {
-        this.volume = Math.max(0.0f, Math.min(1.0f, volume));
-        background.execute(this::applyVolume);
-    }
-
-    private synchronized void applyVolume() {
-        if (clip != null && !ended && clip.isControlSupported(FloatControl.Type.MASTER_GAIN)) {
-            FloatControl volume_control = (FloatControl) clip.getControl(FloatControl.Type.MASTER_GAIN);
-            float dB = volumeToDecibels(this.volume, volume_control.getMinimum(), volume_control.getMaximum());
-            volume_control.setValue(dB);
-        }
-    }
-    
-    private float volumeToDecibels(float volume, float min, float max) {
-        if (volume <= 0) {
-            return min;
-        }
-        return (float) (min + (max - min) * Math.pow(volume, 2));
-    }
-    
-    public float getVolume() {
-        return volume;
-    }
-    
-    public void stopSound() {
-        close();
-    }
-    
-    @Override
-    public void close() {
-        if (ended) return;
-        ended = true;
-        background.execute(this::closeClip);
-    }
-
-    private synchronized void closeClip() {
-        if (clip != null) {
+    private void stopClips() {
+        boolean was_playing = false;
+        for (Clip clip : clips) {
+            was_playing |= clip.isRunning();
             clip.stop();
-            clip.close();
         }
+        if (!was_playing) return;
+        try {
+            Thread.sleep(20);   // a clip started again right after stop() often stays silent
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    public void setVolume(float volume) {
+        background.execute(() -> clips.forEach(clip -> applyVolume(clip, volume)));
+    }
+
+    private static void applyVolume(Clip clip, float volume) {
+        if (!clip.isControlSupported(FloatControl.Type.MASTER_GAIN)) return;
+        FloatControl gain = (FloatControl) clip.getControl(FloatControl.Type.MASTER_GAIN);
+        float v = Math.max(0.0f, Math.min(1.0f, volume));
+        gain.setValue(gain.getMinimum() + (gain.getMaximum() - gain.getMinimum()) * v * v);
     }
 }

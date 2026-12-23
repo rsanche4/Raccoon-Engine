@@ -39,6 +39,7 @@ public class Camera implements KeyListener, MouseMotionListener, MouseListener, 
     
     public static double GRAVITY = 0.008;
     public static double FLOOR_OFFSET = 1.0;
+    public static double CEILING_OFFSET = 0.1;   // how close your eyes can get to a ceiling
     public static double BOB_SPEED = 0.15;
     public static double BOB_AMOUNT = 0;
 
@@ -282,7 +283,16 @@ public class Camera implements KeyListener, MouseMotionListener, MouseListener, 
     /** Is the player blocked from moving this way? Asked for one axis at a time, so you slide along walls. */
     private boolean isCollisionHorizontal(double val_to_add_x, double val_to_add_z) {
         return isWayBlocked(player_x, player_y, player_z, val_to_add_x, val_to_add_z)
+                || isTooLowToStand(player_x + val_to_add_x, player_z + val_to_add_z)
                 || collisionWithSprites(player_x + val_to_add_x, player_z + val_to_add_z);
+    }
+
+    /** Is this another cell, with a ceiling too low for the player's eyes? */
+    private static boolean isTooLowToStand(double x, double z) {
+        int index = Screen.cellIndexAt(x, z);
+        if (index == Screen.cellIndexAt(player_x, player_z)) return false;
+        Cell cell = Screen.cells[index];
+        return cell.ceil_height - cell.floor_height < FLOOR_OFFSET + CEILING_OFFSET;
     }
 
     /** Does the map block a move from (x, z) by (add_x, add_z)? */
@@ -407,6 +417,12 @@ public class Camera implements KeyListener, MouseMotionListener, MouseListener, 
 		    velocity_y -= GRAVITY;
 		    double temp_y = player_y + velocity_y;
 		    double floor = Screen.cells[cell_index].floor_height + FLOOR_OFFSET;
+		    double ceiling = Screen.cells[cell_index].ceil_height - CEILING_OFFSET;
+
+		    if (temp_y > ceiling) {
+		        temp_y = ceiling;
+		        velocity_y = Math.min(velocity_y, 0);   // bump your head and fall
+		    }
 
 		    if (temp_y <= floor) {
 		        // Less than FLOOR_OFFSET, so the view never ends up below the floor.
