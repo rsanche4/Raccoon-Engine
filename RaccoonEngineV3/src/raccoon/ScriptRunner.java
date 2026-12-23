@@ -9,54 +9,7 @@ import org.luaj.vm2.Varargs;
 import org.luaj.vm2.lib.jse.CoerceJavaToLua;
 import org.luaj.vm2.lib.jse.JsePlatform;
 
-/**
- * Runs Lua scripts, keeping the expensive parts around between frames.
- *
- * WHAT USED TO HAPPEN, EVERY FRAME, FOR EVERY SCRIPT AND EVERY SPRITE
- *   1. build a whole new Lua environment (re-registering the entire stdlib)
- *   2. re-lex and re-compile the script's source text from scratch
- *   3. run it
- * Steps 1 and 2 produce exactly the same result every time after the first
- * frame, so they were pure waste - and they allocated a pile of short-lived
- * objects every frame, which is what causes GC hitches.
- *
- * WHAT HAPPENS NOW
- *   1. environment built ONCE per script, then reused
- *   2. source compiled ONCE per script, then reused
- *   3. run
- *
- * TWO WAYS TO WRITE A SCRIPT
- * --------------------------
- * Both work; pick per script.
- *
- * (a) PLAIN - exactly like before. The whole file runs every frame. Existing
- *     scripts including init.lua keep working with no changes at all.
- *
- * (b) update() - the file body runs ONCE as setup, and after that only the
- *     function called "update" runs each frame:
- *
- *         local script_index = ...
- *         local timer = 0                 -- survives between frames now
- *         RA:systemLog("set up once", "my_script")
- *
- *         function update()
- *             timer = timer + 1
- *         end
- *
- *     This is the cheaper and more usual way to write engine scripts: heavy
- *     one-time work stays out of the per-frame path.
- *
- * BECAUSE THE ENVIRONMENT PERSISTS, ordinary Lua variables now survive between
- * frames. RA:storeSet / RA:storeGet still exist and are still the right choice
- * for state that has to be shared BETWEEN scripts or saved to disk.
- *
- * SCOPE: one environment per script NAME. Two sprites running the same
- * behaviour script therefore share globals - keep anything that belongs to one
- * sprite in RA:entityData(id).
- *
- * THREADING: only ever called from the game loop thread, so plain HashMaps
- * are fine here.
- */
+/** Runs Lua scripts. What is outside update() runs once; update() runs every frame. Without an update(), the whole file runs every frame. */
 public class ScriptRunner {
 
 	private static final HashMap<String, Globals> envs = new HashMap<>();
@@ -70,13 +23,7 @@ public class ScriptRunner {
 
 	private static final String UPDATE_FUNCTION = "update";
 
-	/**
-	 * Runs one script for this frame.
-	 *
-	 * First call: builds the environment, compiles the source, runs the file
-	 * body, then calls update() if the script defined one.
-	 * Later calls: calls update() if there is one, otherwise re-runs the body.
-	 */
+	/** Runs one script for this frame. */
 	public static void run(String script_name, Varargs args) {
 		String source = ResourceManager.getText(script_name);
 		if (source == null) {
@@ -144,10 +91,7 @@ public class ScriptRunner {
 		return result;
 	}
 
-	/**
-	 * Drops a script's cached environment and compiled chunk. The next run
-	 * re-reads the source, so this doubles as hot-reload while developing.
-	 */
+	/** Forgets a script, so it starts again from the top. */
 	public static void forget(String script_name) {
 		envs.remove(script_name);
 		chunks.remove(script_name);

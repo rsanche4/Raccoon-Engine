@@ -22,17 +22,7 @@ import java.util.spi.ToolProvider;
 import java.util.stream.Stream;
 import java.util.zip.GZIPInputStream;
 
-/**
- * Makes a zip of the game that runs on a computer without Java. In every zip there is:
- *
- *   the engine (raccoon.jar and the Lua library), the game (data.rpk), a copy of Java for
- *   that system, and something to double-click that starts it all.
- *
- * Windows: jpackage, a tool that comes with the JDK, makes an .exe. It can only do that on Windows.
- * Linux and Mac: we put the pieces together here, so that works on any computer. Their copy of
- * Java is downloaded from adoptium.net the first time and kept in the .raccoon folder in your
- * home folder.
- */
+/** Makes a zip of the game that runs on a computer without Java. */
 public class Exporter {
 
 	public enum Target {

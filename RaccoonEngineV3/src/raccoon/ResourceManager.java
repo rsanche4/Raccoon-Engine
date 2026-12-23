@@ -16,35 +16,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import javax.imageio.ImageIO;
 
-/**
- * Finds game assets and hands them out - loading each one the first time it is
- * actually needed rather than all of them at startup.
- *
- * HOW IT WORKS NOW
- * ----------------
- * Startup builds a CATALOG: a cheap list of what exists and where to find it.
- * No image is decoded, no font is rasterised, no sound is read. For a loose
- * data/ folder that is a directory listing; for a data.rpk it is the pack's
- * index. Either way it is fast and costs almost no memory.
- *
- * The first time something asks for "wood.png", getImage() reads and decodes it
- * and keeps the result in a cache. Ask again and you get the cached copy. Call
- * unload("wood.png") and it is dropped; the next request loads it again.
- *
- * Lua drives this through RA:resourceLoad / RA:resourceUnload / RA:resourceUnloadAll
- * and RA:resourceLoadFolderAsync, so a game can say "these are the textures for
- * level 2" and then throw them away on the way out.
- *
- * TRADE-OFF WORTH KNOWING: validation (sprite sheets being 8x wide, skybox
- * dimensions) used to happen for every file at boot. It now happens when a file
- * is first loaded, so a bad asset surfaces the first time it is used rather
- * than at startup. RA:resourceValidateAll() forces the old all-at-once check
- * when you want it - handy to call once during development.
- *
- * THREADING: getImage() and friends get called from the render threads and from
- * the background loading thread, so the caches are concurrent maps and each
- * asset's load path is atomic.
- */
+/** Finds the game's files and loads each one the first time it is needed. File names must be unique, even across folders. */
 public class ResourceManager {
 
 	// ---------------------------------------------------------- where stuff is
@@ -67,11 +39,6 @@ public class ResourceManager {
 	private static final String IMG_TYPE = ".png";
 	private static final String FONT_TYPE = ".ttf";
 	private static final String SOUND_TYPE = ".wav";
-	/**
-	 * Maps are binary .rmap files from the map editor (see Rmap.java). Any other
-	 * file left in data/maps/ - an old .txt map, say - stops the engine at startup, the
-	 * same as a wrong file type in any other folder.
-	 */
 	private static final String MAP_TYPE = ".rmap";
 	private static final String SCRIPT_TYPE = ".lua";
 
@@ -91,10 +58,7 @@ public class ResourceManager {
 	private static final String DATA_RPK = "data.rpk";
 	private static final String DATA_FOLDER = "data";
 
-	/**
-	 * The folder that holds data/. The game runs inside it, the editor can open another one, and
-	 * an exported game is told where it is with -Draccoon.game.
-	 */
+	/** The folder that holds data/. */
 	public static File game_folder = new File(System.getProperty("raccoon.game", "")).getAbsoluteFile();
 
 	/** Flip to true (or pass --pack on the command line) to write data.rpk at startup. */
@@ -142,10 +106,7 @@ public class ResourceManager {
 
 	// =============================================================== start up
 
-	/**
-	 * Builds the catalog. Cheap: a directory listing, or an .rpk index read.
-	 * Nothing is decoded here.
-	 */
+	/** Builds the catalog. */
 	public static void index() {
 		catalog.clear();
 
@@ -210,15 +171,7 @@ public class ResourceManager {
 		}
 	}
 
-	/**
-	 * Writes the current data/ folder out as data.rpk.
-	 *
-	 * Refuses to run when there is no data/ folder to pack. Without that guard,
-	 * calling this from a shipped game (which has only a data.rpk and no loose
-	 * folder) would write an EMPTY pack straight over the real one and destroy
-	 * every asset the game owns. Packing is a development-time action; it only
-	 * makes sense when the loose folder is the source of truth.
-	 */
+	/** Writes the current data/ folder out as data.rpk. */
 	public static void packNow() {
 		File src = new File(game_folder, DATA_FOLDER);
 		if (!src.exists() || !src.isDirectory()) {
@@ -254,11 +207,7 @@ public class ResourceManager {
 
 	// =============================================================== accessors
 
-	/**
-	 * Returns a texture, loading it on first use. Never returns null - a missing
-	 * asset comes back as a magenta placeholder so a typo in a map file shows up
-	 * on screen instead of crashing a render thread.
-	 */
+	/** Returns a texture, loading it on first use. */
 	public static Texture getImage(String name) {
 		Texture cached = images.get(name);
 		if (cached != null) return cached;
@@ -304,11 +253,7 @@ public class ResourceManager {
 		}
 	}
 
-	/**
-	 * The size rules that used to be checked at startup, now checked on load.
-	 * These throw, because a wrong-sized sprite sheet or skybox draws garbage
-	 * rather than failing loudly, and that is much harder to debug.
-	 */
+	/** Sprites and skies must have the right size. */
 	private static void validateImage(AssetEntry e, BufferedImage bi) {
 		if (FOLDER_SPRITES.equals(e.folder)) {
 			int h = bi.getHeight();
@@ -391,10 +336,7 @@ public class ResourceManager {
 		});
 	}
 
-	/**
-	 * One glyph of a font. The whole font is rasterised the first time any of
-	 * its glyphs is asked for, since that is one file read either way.
-	 */
+	/** One glyph of a font. */
 	public static Texture getGlyph(char c, String font_file) {
 		String key = c + "_" + font_file;
 		Texture cached = fonts.get(key);
@@ -526,10 +468,7 @@ public class ResourceManager {
 		}
 	}
 
-	/**
-	 * Loads every catalogued asset and runs all the size checks. Slow on purpose.
-	 * Call it once while developing to catch bad assets early, then stop.
-	 */
+	/** Loads every catalogued asset and runs all the size checks. */
 	public static void validateAll() {
 		for (String name : new ArrayList<>(catalog.keySet())) {
 			load(name);

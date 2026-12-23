@@ -1,9 +1,6 @@
 package raccoon;
 
-/**
- * The settings that painting puts on edges, the lines between cells. See Edge for what each
- * one means. With nothing ticked, painting clears edges.
- */
+/** The settings that painting puts on edges. With nothing ticked, painting clears them. */
 public class EdgePanel extends SettingsPanel {
 
 	/** Never part of the map itself: edges get copies of it. */

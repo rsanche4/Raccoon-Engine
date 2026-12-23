@@ -18,7 +18,7 @@ local BALL_SPEED    = 0.35
 RA:worldLoadMap("arena.rmap")
 RA:worldSetSkybox("arena_sky.png", 0.5)
 RA:playerSetPosition(13, 2, 12.5, 4.9)
-RA:playerSetWalk(1.0, 0.15, 0.03)
+RA:playerSetWalk(1.0, 0, 0)
 path.load()
 
 RA:storeSet("score", 0)

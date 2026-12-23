@@ -12,18 +12,7 @@ import java.util.ArrayDeque;
 import java.util.HashMap;
 import javax.swing.*;
 
-/**
- * The map from above, +X to the right and +Z up. The wheel zooms, and dragging with the
- * right button moves the map. What the left button does depends on the editor's tool:
- *
- *   Select      - click a sprite's dot to select it, drag it to move it. Click anywhere
- *                 else to stand there.
- *   Paint cells - put CellPanel's settings in the cells you drag over.
- *   Fill cells  - the same, for the whole area of connected cells that look the same.
- *   Paint edges - put EdgePanel's settings on the lines you drag along.
- *
- * Shift + click copies the cell or edge under the mouse into the panel instead.
- */
+/** The map from above, +X to the right and +Z up. */
 public class MapView extends JPanel {
 
 	private final Editor editor;
@@ -209,11 +198,7 @@ public class MapView extends JPanel {
 		tellEditor();
 	}
 
-	/**
-	 * The line between cells nearest a world position, as a Screen.lineSlot. -1 for the map's
-	 * outer lines, which can't have edge settings, and close to a corner: two lines are about
-	 * equally near there, and dragging along one would also paint a bit of all it crosses.
-	 */
+	/** The line between cells nearest a position. -1 for the outer lines and close to a corner. */
 	private int lineAt(double x, double z) {
 		double to_x_line = Math.abs(x - Math.round(x));
 		double to_z_line = Math.abs(z - Math.round(z));

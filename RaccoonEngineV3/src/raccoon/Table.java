@@ -13,12 +13,7 @@ public class Table {
 	public static int SKYBOX_WID = Main.GAME_WID * 4;
 	/** How far up/down the view can tilt. Camera clamps pitch to +/- this. */
 	public static int MAX_PITCH = 200;
-	/**
-	 * Recommended skybox height. The extra 2*MAX_PITCH rows are the headroom
-	 * that lets the sky slide vertically as you look up and down. A skybox that
-	 * is exactly GAME_HEI tall still works - it just stays vertically locked,
-	 * exactly like it did before.
-	 */
+	/** The best skybox height. The extra rows are for looking up and down. */
 	public static int SKYBOX_HEI = Main.GAME_HEI + (2 * MAX_PITCH);
 	public static int LAST_WID_INDEX = Main.GAME_WID-1;
 	public static double[] screen_x;
@@ -60,9 +55,7 @@ public class Table {
     		src_x[x] = (int) (x * inv_scale);
     	}
     	
-        // Palette def
-        // 4096 colours: 16 evenly spaced levels per channel (0, 17, 34, ... 255).
-        // Index = r_level * 256 + g_level * 16 + b_level
+        // 4096 colours: red * 256 + green * 16 + blue, each 0 to 15.
         int idx = 0;
         for (int r = 0; r < 16; r++) {
             for (int g = 0; g < 16; g++) {

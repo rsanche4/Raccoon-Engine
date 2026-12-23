@@ -11,35 +11,7 @@ import java.io.InputStream;
 import java.io.RandomAccessFile;
 import java.util.ArrayList;
 
-/**
- * Raccoon Pack - a single-file bundle of everything that would otherwise sit
- * loose in the data/ folder.
- *
- * FILE LAYOUT
- * -----------
- *   "RPK1"                       4 byte magic
- *   int      entry_count
- *   repeated entry_count times:  (this block is the INDEX)
- *       UTF  folder              e.g. "tex"
- *       UTF  name                e.g. "wood.png"
- *       long offset              where the bytes start, RELATIVE to the blob region
- *       int  length              how many bytes
- *   ... blob region: every file's raw bytes, back to back ...
- *
- * Offsets are relative to the start of the blob region rather than absolute so
- * that the index can be written first without a second pass over the file.
- *
- * WHY THIS SHAPE
- * --------------
- * Because each entry records an offset and a length, opening an .rpk means
- * reading only the small index - NOT the asset bytes. Individual assets are
- * then pulled out one at a time with a seek + read whenever something actually
- * asks for them. That is exactly what ResourceManager's lazy loading needs, so
- * the pack format and the "stop loading everything into RAM" fix are really the
- * same feature seen from two sides.
- *
- * The loose data/ folder works the same way - see ResourceManager.
- */
+/** Raccoon Pack - a single-file bundle of everything that would otherwise sit loose in the data/ folder. */
 public class Rpk {
 
 	public static final String MAGIC = "RPK1";
@@ -105,10 +77,7 @@ public class Rpk {
 
 	// ---------------------------------------------------------------- writing
 
-	/**
-	 * Walks a data/ folder and writes it out as one .rpk.
-	 * Only the folders the engine knows about are included.
-	 */
+	/** Walks a data/ folder and writes it out as one .rpk. */
 	public static void pack(File data_folder, File out_file, String[] folders) throws IOException {
 		ArrayList<Entry> index = new ArrayList<>();
 		ArrayList<File> files = new ArrayList<>();

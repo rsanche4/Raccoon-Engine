@@ -11,14 +11,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.swing.*;
 
-/**
- * A panel of settings for the right side of the editor. SpritePanel, CellPanel and
- * EdgePanel are made of these rows.
- *
- * Every row is one setting: a label, a way to show it (get) and a way to change it (set).
- * A text row takes effect on Enter or when you click elsewhere. A set that can't use the
- * text throws IllegalArgumentException; the reason is shown and the old value comes back.
- */
+/** A panel of settings for the right side of the editor. */
 public class SettingsPanel extends JPanel {
 
 	protected final Editor editor;

@@ -16,6 +16,8 @@ public class Sprite {
 	double direction_rad;
 	/** Set from the map file. Only the editor needs it: sprite_y_pos is already worked out. */
 	boolean stand_on_floor = false;
+	/** How far it is still drawn from its real height after a step up or down. */
+	double step_lag = 0;
 	/** For scripts to keep things about this sprite in, like its health. See RA:entityData. */
 	LuaTable data = new LuaTable();
 	

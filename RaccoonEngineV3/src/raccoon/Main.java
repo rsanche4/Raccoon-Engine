@@ -72,9 +72,7 @@ public class Main implements Runnable {
     }
 
     public static void main(String[] args) {
-        // "--pack" writes data/ out as a single data.rpk and exits. Ship the
-        // .rpk on its own; the engine prefers a loose data/ folder when both
-        // are present, so keep developing exactly as before.
+        // "--pack" writes data/ out as a single data.rpk and exits.
         boolean pack_only = false;
         for (String arg : args) {
             if (arg.equals("--pack")) {

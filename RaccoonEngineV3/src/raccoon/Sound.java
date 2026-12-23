@@ -8,12 +8,7 @@ import java.io.IOException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/**
- * One playing sound.
- *
- * Java takes up to a tenth of a second to open a sound, and 2 whole seconds to close one that
- * is still playing. So all of that happens on background threads, and the game never waits.
- */
+/** One playing sound. Java is slow at starting and stopping sounds, so that happens in the background. */
 public class Sound implements AutoCloseable {
     private static final ExecutorService background = Executors.newCachedThreadPool(task -> {
         Thread thread = new Thread(task, "sound_thread");
@@ -39,11 +34,7 @@ public class Sound implements AutoCloseable {
         });
     }
 
-    /**
-     * Plays straight from WAV bytes in memory. This is the path the engine
-     * actually uses, because assets can come out of a data.rpk where there is
-     * no File to point at.
-     */
+    /** Plays straight from WAV bytes in memory. */
     public Sound(byte[] wav_bytes, boolean loop, float volume) {
         this.looping = loop;
         this.volume = Math.max(0.0f, Math.min(1.0f, volume));
@@ -79,11 +70,7 @@ public class Sound implements AutoCloseable {
             
             clip.start();
         } catch (Exception e) {
-            // Catch broadly on purpose. A machine with no sound device makes
-            // AudioSystem.getClip() throw IllegalArgumentException, which is
-            // not a LineUnavailableException - letting that escape would take
-            // down whichever Lua script asked for the sound. A game with no
-            // audio should keep running, just silently.
+            // Without a sound device, the game goes on in silence.
             reportFailure(e);
         }
     }

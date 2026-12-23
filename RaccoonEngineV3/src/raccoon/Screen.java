@@ -8,9 +8,7 @@ import java.util.concurrent.CountDownLatch;
 public class Screen {
 
 	// ================================================================ the world
-	//
-	// The map is a grid of map_width x map_height cells of 1 x 1. All of this is
-	// replaced in one go by installWorld, on the game thread, when a map loads.
+	// The map is a grid of map_width x map_height cells of 1 x 1.
 
 	public static int map_width;
 	public static int map_height;
@@ -19,17 +17,10 @@ public class Screen {
 	/** Every cell, index z * map_width + x. null until a map is loaded. */
 	public static Cell[] cells = null;
 
-	/**
-	 * Edge settings per grid line, at lineSlot(...). null = nothing set on that line.
-	 * Every line has a slot, outer ones included, though outer lines never get an Edge.
-	 */
+	/** Edge settings per grid line, at lineSlot(...). null = nothing set on that line. */
 	public static Edge[] verticals;
 
-	/**
-	 * Per grid line: does the renderer have to stop at it? True for outer lines, lines
-	 * with edge settings, and lines between two cells that don't look the same. A ray
-	 * walks straight past every other line. Kept up to date by refreshLine.
-	 */
+	/** Per grid line: does the renderer have to stop at it? */
 	public static boolean[] line_active;
 
 	/** The face drawn on every outer line of the map. Brightness as a light level. */
@@ -41,10 +32,7 @@ public class Screen {
 	/** Ids of the sprites the current map put in, so the next map removes just those. */
 	public static final ArrayList<String> map_sprite_ids = new ArrayList<>();
 
-	/**
-	 * A map RA:worldLoadMapAsync finished reading on the loading thread. update() installs
-	 * it at the start of the next frame, on the game thread. See Rmap.
-	 */
+	/** A map read on the loading thread, waiting to be put in at the start of the next frame. */
 	public static volatile Rmap.World pending_world = null;
 
 	public static String skybox = null;
@@ -71,24 +59,12 @@ public class Screen {
 		return (int) Math.floor(z) * map_width + (int) Math.floor(x);
 	}
 
-	/**
-	 * Where a grid line lives in verticals / line_active, for a map `width` cells wide.
-	 *
-	 *   orientation 0 = a line of constant X at x (0..W), running from z to z+1.
-	 *                   The ray hits these when hit_x_aligned is true.
-	 *   orientation 1 = a line of constant Z at z (0..H), running from x to x+1.
-	 *
-	 * (This is the old makeWallIndex's is_vertical, which reads oddly from above: it means
-	 * "a constant-X line", not "a vertical surface".) No range check here; see lineIndex.
-	 */
+	/** The place of a grid line in verticals. Orientation: 0 = the left side of cell (x, z), 1 = its bottom side. */
 	public static int lineSlot(int width, int x, int z, int orientation) {
 		return ((z * (width + 1)) + x) * 2 + orientation;
 	}
 
-	/**
-	 * The slot of a grid line in the loaded map, or -1 if there is no such line. Unlike the
-	 * old makeWallIndex this accepts the far outer lines (x == map_width, z == map_height).
-	 */
+	/** The slot of a grid line in the loaded map, or -1 if there is no such line. */
 	public static int lineIndex(int x, int z, int orientation) {
 		if (cells == null || x < 0 || z < 0) return -1;
 		if (orientation == 0 && (x > map_width || z >= map_height)) return -1;
@@ -102,11 +78,7 @@ public class Screen {
 		return z == 0 || z == height;
 	}
 
-	/**
-	 * Whether the renderer has to stop at a line: it is an outer line, it has edge settings,
-	 * or the two cells beside it don't look the same (Rule 0: otherwise nothing is drawn
-	 * there). Takes the arrays as arguments so Rmap can use it on a world still being built.
-	 */
+	/** Is there anything to draw at this line? Not if the cells on both sides look the same. */
 	public static boolean isLineActive(Cell[] cells, Edge[] verticals, int width, int height,
 			int x, int z, int orientation) {
 		if (isOuterLine(width, height, x, z, orientation)) return true;
@@ -137,10 +109,7 @@ public class Screen {
 		refreshLine(x, z + 1, 1);
 	}
 
-	/**
-	 * Swaps a freshly read map in. GAME THREAD ONLY: update() calls it for async loads and
-	 * RA:worldLoadMap calls it from a script, so nothing ever sees a half-built world.
-	 */
+	/** Swaps a freshly read map in. */
 	public static void installWorld(Rmap.World w) {
 		map_width = w.map_width;
 		map_height = w.map_height;
@@ -193,7 +162,7 @@ public class Screen {
 		if (cells != null) {
 			double player_dir = Camera.direction_rad;
 			double player_x = Camera.player_x;
-			double player_y = Camera.player_y;
+			double player_y = Camera.viewHeight();
 			double player_z = Camera.player_z;
 			int player_pitch = (int) Camera.pitch;
 			Camera.player_cell = cellIndexAt(player_x, player_z);
@@ -222,42 +191,7 @@ public class Screen {
 		}
 	}
 
-	/**
-	 * Draws one screen column by walking a ray across the grid.
-	 *
-	 * The ray steps from grid line to grid line exactly as before (DDA). Most lines are
-	 * walked straight past: line_active is false when the cells on both sides look the
-	 * same and nothing is set on the line, so there is nothing to draw there (Rule 0).
-	 *
-	 * At every other line, A is the cell the ray is leaving and B the cell it enters.
-	 * In this order:
-	 *   - A's ceiling and A's floor, up to this line
-	 *   - outer line: the boundary face from A's floor to A's ceiling, and stop  (Rule A)
-	 *   - B's ceiling hangs lower: B's upper wall, or the line's top override    (Rule C)
-	 *   - B's floor sticks up: B's lower wall, or the line's bottom override     (Rule B)
-	 *   - the line's middle band, in the opening between the two cells          (Rule D)
-	 * Each face is drawn between its own top and bottom edge, as it always was.
-	 *
-	 * THE CLIP WINDOW
-	 * ---------------
-	 * top / bottom are the rows of this column you can still see through every opening
-	 * the ray has passed (top = the first such row, bottom = one past the last). Everything
-	 * drawn for a cell stays inside them, so a cell only appears where you can really see
-	 * it. At each line the window shrinks to the opening between A and B - the gap between
-	 * the higher floor and the lower ceiling - whether or not anything was painted there
-	 * (V1). That keeps a skipped (sky) ceiling black: a farther ceiling can no longer smear
-	 * itself into the empty sky pixels in front of it, which the old renderer did. Once the
-	 * window closes, nothing further along can be seen, so the ray stops (Rule F).
-	 *
-	 * One exception (V2): where A and B BOTH have skipped ceilings, the top of the window
-	 * is left alone (likewise the bottom for two skipped floors). Two outdoor cells next to
-	 * each other then don't cut off a tall building behind them at the outdoor "ceiling"
-	 * height.
-	 *
-	 * Rows inside the window can already be painted (the middle band doesn't shrink it, so
-	 * a fence's see-through pixels show what's behind), hence the per-pixel "already
-	 * painted?" check in drawHorizontalTexture / drawVerticalTexture stays.
-	 */
+	/** Draws one screen column by walking a ray from grid line to grid line. top and bottom are the rows you can still see through. */
 	private void castRayAndRenderScreenColumn(int x, int[] game_pixels, double player_dir,
 			double player_x, double player_y, double player_z, int player_pitch) {
 		double ray_angle = player_dir + Table.ray_offset[x];
@@ -360,7 +294,7 @@ public class Screen {
 				}
 			}
 
-			// Rule A: the map's edge. One face from A's floor to A's ceiling, and the ray stops.
+			// The map's edge. One face from A's floor to A's ceiling, and the ray stops.
 			if (isOuterLine(map_width, map_height, line_x, line_z, orientation)) {
 				if (!boundary_skip_texture) {
 					drawFace(x, game_pixels, a_ceil_row, a_floor_row, top, bottom, perc_wall_hit,
@@ -374,7 +308,7 @@ public class Screen {
 			int b_ceil_row = screenRow(b.ceil_height, player_y, perp_dist, horizon_line);
 			int b_floor_row = screenRow(b.floor_height, player_y, perp_dist, horizon_line);
 
-			// Rule C: B's ceiling hangs below A's. The cell that hangs down owns its face.
+			// B's ceiling hangs below A's. The cell that hangs down owns its face.
 			if (b.ceil_height < a.ceil_height) {
 				if (edge != null && edge.top_enabled) {
 					if (!edge.top_skip_texture) {
@@ -386,7 +320,7 @@ public class Screen {
 							b.upper_texture, b.upper_brightness, b.upper_tiled, full_euclid_dist);
 				}
 			}
-			// Rule B: B's floor sticks up above A's. The cell that sticks up owns its side.
+			// B's floor sticks up above A's. The cell that sticks up owns its side.
 			if (b.floor_height > a.floor_height) {
 				if (edge != null && edge.bottom_enabled) {
 					if (!edge.bottom_skip_texture) {
@@ -399,7 +333,7 @@ public class Screen {
 				}
 			}
 
-			// Rule D: the opening, between the higher floor and the lower ceiling. Higher on
+			// The opening, between the higher floor and the lower ceiling. Higher on
 			// screen is a smaller row, so the lower ceiling is the bigger row.
 			int open_top = Math.max(a_ceil_row, b_ceil_row);
 			int open_bottom = Math.min(a_floor_row, b_floor_row);
@@ -408,7 +342,7 @@ public class Screen {
 						edge.middle_texture, edge.middle_brightness, edge.middle_tiled, full_euclid_dist);
 			}
 
-			// Shrink the window to the opening (V1), except where two sky areas meet (V2).
+			// Shrink the window to the opening, except where two sky areas meet.
 			if (!(a.ceil_skip_texture && b.ceil_skip_texture)) {
 				top = Math.max(top, open_top);
 			}
@@ -421,11 +355,7 @@ public class Screen {
 		}
 	}
 
-	/**
-	 * Draws one wall face whose (unclipped) rows run from face_top to face_bottom, keeping
-	 * to the clip window. The texture is laid over the whole face, as it always was, and
-	 * looked up once for the whole span.
-	 */
+	/** Draws one wall face, keeping between top and bottom. */
 	private void drawFace(int x, int[] game_pixels, int face_top, int face_bottom, int top, int bottom,
 			double perc_wall_hit, String texture, int brightness, double tiled, double full_euclid_dist) {
 		int from = clipColumn(Math.max(top, face_top));
@@ -445,14 +375,7 @@ public class Screen {
 		return Math.sqrt((z2 - z1) * (z2 - z1) + (x2 - x1) * (x2 - x1));
 	}
 
-	/**
-	 * How much of the straight line from (x1, y1, z1) to (x2, y2, z2) is free: 1 = all of it,
-	 * 0.5 = something is in the way halfway. What is in the way is what you can't see through:
-	 * floors, ceilings, walls, and middle bands whose texture has no holes in it.
-	 *
-	 * Only grid lines are looked at. So where a line that goes up or down meets a floor or
-	 * ceiling, you get the next grid line after that. For a level line the answer is exact.
-	 */
+	/** How much of a straight line is free: 1 = all of it, 0.5 = something is in the way halfway. */
 	public static double freePartOfLine(double x1, double y1, double z1, double x2, double y2, double z2) {
 		if (cellIndexAt(x1, z1) < 0) return 0;
 		int x = (int) x1;
@@ -492,11 +415,7 @@ public class Screen {
 		return Math.max(0, Math.min(column_n, Main.GAME_HEI));
 	}
 
-	/**
-	 * The screen row where a height shows up at the current wall hit. Smaller rows are
-	 * higher on screen. A hit almost exactly where the player stands projects to an
-	 * enormous number, so it is kept well inside int range before "horizon - it".
-	 */
+	/** The screen row where a height shows up at the current wall hit. */
 	private static int screenRow(double height, double player_y, double perp_dist, int horizon_line) {
 		double projected = ((height - player_y) / perp_dist) * Camera.retina_dist;
 		projected = Math.max(-1_000_000, Math.min(1_000_000, projected));
@@ -556,18 +475,7 @@ public class Screen {
 		}
 	}
 
-	/**
-	 * Fills whatever the world did not cover.
-	 *
-	 * Horizontally the sky scrolls with yaw, as before. Vertically it now slides
-	 * with pitch, so looking up shows the top of the image and looking down
-	 * shows the bottom - a parallax rather than a fixed band.
-	 *
-	 * The vertical travel comes from whatever height the image has SPARE above
-	 * GAME_HEI. Table.SKYBOX_HEI is the size that gives the full range. A skybox
-	 * that is exactly GAME_HEI tall has no spare rows, so it simply stays
-	 * locked - which is what old skyboxes did, so they keep working untouched.
-	 */
+	/** Fills whatever the world did not cover. */
 	private void drawSky(double dir, int pitch, int[] game_pixels) {
 		if (skybox == null) {
 			for (int y = 0; y < Main.GAME_HEI; y++) {
@@ -620,7 +528,7 @@ public class Screen {
 		for (Map.Entry<String, Sprite> entry : ResourceManager.sprites.entrySet()) {
 			Sprite entity = entry.getValue();
 			double vectorx = entity.sprite_x_pos - player_x;
-			double vectory = entity.sprite_y_pos - player_y;
+			double vectory = entity.sprite_y_pos - entity.step_lag - player_y;
 			double vectorz = entity.sprite_z_pos - player_z;
 			double cam_x = (double) (vectorx * Math.cos(-player_dir) - vectorz * Math.sin(-player_dir));
 
@@ -691,10 +599,7 @@ public class Screen {
 		}
 	}
 
-	/**
-	 * Shown while something is loading on a background thread. Deliberately
-	 * plain: a message, and a bar when the job knows how far along it is.
-	 */
+	/** Shown while something is loading on a background thread. */
 	private void drawLoadingScreen(int[] game_pixels) {
 		Arrays.fill(game_pixels, 0);
 

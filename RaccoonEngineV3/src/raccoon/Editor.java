@@ -26,22 +26,7 @@ import java.util.HashMap;
 import java.util.List;
 import javax.swing.*;
 
-/**
- * The map editor. Run this class instead of Main to edit a game rather than play it.
- *
- *   left    - the game's maps and scripts. Click a map to open it. Double-click a script to
- *             open it in the program your computer uses for .lua files.
- *   top     - the game view: the open map, drawn by Screen exactly as the game draws it.
- *             Hold the right mouse button to look around. W A S D move, Space and C go
- *             up and down (the game's own fly mode, see Camera). Click a sprite to
- *             select it, drag it along the floor, and turn the wheel to resize it.
- *   bottom  - the map from above, where you paint cells and edges (MapView).
- *   right   - the settings of the map, the selected sprite, or the cells or edges to paint.
- *
- * Scripts never run in here, so whatever they add only shows up in the game itself (Play).
- *
- * THREADING: everything runs on Swing's own thread. A timer calls tick() 60 times a second.
- */
+/** The map editor. Run this instead of Main to edit a game. It never runs scripts. */
 public class Editor {
 
 	/** What a new script starts with. %s is its file name. */
@@ -264,10 +249,7 @@ public class Editor {
 		((CardLayout) panels.getLayout()).show(panels, shown_panel.getClass().getName());
 	}
 
-	/**
-	 * The keyboard, and the mouse while its right button is down, go to the Camera.
-	 * The left button and the wheel are for sprites.
-	 */
+	/** The keyboard, and the mouse while its right button is down, go to the Camera. */
 	private void listenToGameView() {
 		game_view.setBackground(Color.BLACK);
 		game_view.setFocusable(true);
@@ -351,10 +333,7 @@ public class Editor {
 		map_list.setSelectedIndex(0);   // opens the first map, if there is one
 	}
 
-	/**
-	 * Looks at which files the game has now. Returns what is wrong with them, or null. If
-	 * something is, the files found last time stay in use.
-	 */
+	/** Looks at which files the game has now. Returns what is wrong with them, or null. */
 	private String findFiles() {
 		HashMap<String, ResourceManager.AssetEntry> last_time = new HashMap<>(ResourceManager.catalog);
 		String problem = null;
@@ -637,10 +616,7 @@ public class Editor {
 		showPanel();
 	}
 
-	/**
-	 * Makes the edit going on now one undo step. tick() calls this once nothing has changed
-	 * for a moment, so a whole drag or a few turns of the wheel are taken back together.
-	 */
+	/** Makes the edit going on now one undo step. tick() calls this once nothing changed for a moment. */
 	void finishEdit() {
 		if (last_change == 0) return;
 		last_change = 0;

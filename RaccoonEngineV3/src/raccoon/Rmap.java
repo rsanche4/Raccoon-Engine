@@ -13,51 +13,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 
-/**
- * Reads and writes .rmap map files (format version 1) - the files the map editor saves
- * into data/maps/.
- *
- * FILE LAYOUT
- * -----------
- * readWorld and write below both follow this, so if you change one, change the other.
- *
- *   "RMAP"                       4 byte magic
- *   u16      version             = 1
- *   u16      map_width  W        1..2000
- *   u16      map_height H        1..2000
- *   SURFACE  boundary            the face on every outer line of the map
- *   u32      entry_count         >= 1, then that many cell settings:
- *       f64      floor_height     0 <= floor <= ceiling <= 2000
- *       f64      ceil_height
- *       SURFACE  floor, ceiling, lower wall, upper wall
- *   W*H x u32 table index        one per cell, cell index = z * W + x
- *   u32      edge_count          then that many edges, interior lines only:
- *       u16 x, u16 z, u8 orientation (0 = constant-X line, 1 = constant-Z line)
- *       u8  solid
- *       BAND bottom override, BAND middle, BAND top override
- *   u16      sprite_count        then that many sprites:
- *       STR id (unique), STR image, f64 x, f64 z, u8 stand_on_floor, f64 y,
- *       f64 size, f64 brightness, STR behavior_script ("" = none),
- *       f64 collision_radius, f64 direction
- *   "END!"                       and nothing after it
- *
- *   SURFACE = STR texture, f64 brightness (0..1), f64 tiled (>= 0), u8 skip_texture
- *   BAND    = u8 enabled, SURFACE
- *   STR     = u16 byte length + that many bytes of UTF-8 (NOT readUTF's modified UTF-8)
- *
- * Everything is big-endian, which is what DataInputStream reads anyway. Every number
- * must be a real number, every flag 0 or 1, and an edge that has nothing set (not
- * solid, no band enabled) is never stored. The table means a map made of a few kinds of
- * cell stays small: one index per cell.
- *
- * WHY read() BUILDS A SEPARATE World
- * ----------------------------------
- * read() fills in a brand new World and never touches Screen. That is what makes
- * RA:worldLoadMapAsync safe: the file is read on the loading thread while the game thread
- * carries on with the old world, and the finished World is swapped in later, on the game
- * thread, by Screen.installWorld. If anything in the file is wrong, read() throws an
- * IOException saying what, and the old world simply stays.
- */
+/** Reads and writes .rmap map files (format version 1) - the files the map editor saves into data/maps/. */
 public class Rmap {
 
 	public static final int VERSION = 1;
@@ -75,10 +31,7 @@ public class Rmap {
 		public boolean boundary_skip_texture;
 		public ArrayList<Sprite> sprites = new ArrayList<>();
 
-		/**
-		 * A copy to go back to with Undo. It shares the cells and edges themselves, which is
-		 * fine because the editor never changes one: it puts a new one in its place.
-		 */
+		/** A copy to go back to with Undo. It shares the cells and edges, which the editor never changes, only replaces. */
 		public World copy() {
 			World w = new World();
 			w.map_width = map_width;
@@ -94,10 +47,7 @@ public class Rmap {
 			return w;
 		}
 
-		/**
-		 * This map in another size. Cells keep their place from the bottom left corner, new
-		 * ones are copies of fill, and edges and sprites that no longer fit are left out.
-		 */
+		/** This map in another size. */
 		public World resized(int width, int height, Cell fill) {
 			World w = copy();
 			w.map_width = width;
@@ -325,11 +275,7 @@ public class Rmap {
 		return w;
 	}
 
-	/**
-	 * The y of a sprite standing in a cell. drawSprites puts a sprite's bottom edge
-	 * size / (2 * retina_dist) below its centre, using the same projection walls use.
-	 * Lifting the centre by that much sets the sprite's bottom on the floor.
-	 */
+	/** The y of the middle of a sprite that stands on a cell's floor. */
 	public static double yOnFloor(Cell under, double size) {
 		return under.floor_height + size / (2 * Camera.retina_dist);
 	}
@@ -483,11 +429,7 @@ public class Rmap {
 		return c;
 	}
 
-	/**
-	 * Edge settings may only sit on interior lines:
-	 *   orientation 0 (constant X): x 1..W-1, z 0..H-1
-	 *   orientation 1 (constant Z): z 1..H-1, x 0..W-1
-	 */
+	/** Edges can only be between two cells, not on the outside of the map. */
 	private static boolean isInteriorLine(int width, int height, int x, int z, int orientation) {
 		if (orientation == 0) {
 			return x >= 1 && x <= width - 1 && z >= 0 && z <= height - 1;
@@ -528,10 +470,7 @@ public class Rmap {
 		return v == 1;
 	}
 
-	/**
-	 * A u16 byte length, then that many bytes of UTF-8. Deliberately NOT readUTF: that
-	 * reads Java's "modified UTF-8", which is not what the editor writes.
-	 */
+	/** A u16 byte length, then that many bytes of UTF-8. */
 	private static String readString(DataInputStream in) throws IOException {
 		int length = in.readUnsignedShort();
 		byte[] bytes = new byte[length];

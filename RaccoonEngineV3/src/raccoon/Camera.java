@@ -40,7 +40,16 @@ public class Camera implements KeyListener, MouseMotionListener, MouseListener, 
     public static double GRAVITY = 0.008;
     public static double FLOOR_OFFSET = 1.0;
     public static double BOB_SPEED = 0.15;
-    public static double BOB_AMOUNT = 0.03;
+    public static double BOB_AMOUNT = 0;
+
+    /** How far the view is still behind after stepping up. It catches up in a few frames. */
+    private static double step_lag = 0;
+    private static double bob = 0;
+
+    /** The height the world is seen from: player_y, but smooth on steps, plus the bobbing. */
+    public static double viewHeight() {
+        return player_y - step_lag + bob;
+    }
     
     private final Set<Integer> DOWN_SET = new HashSet<>(); 
     private static Set<Integer> curr = new HashSet<>();  
@@ -270,33 +279,13 @@ public class Camera implements KeyListener, MouseMotionListener, MouseListener, 
     	return (temp_y>=cell.ceil_height) || (temp_y<=cell.floor_height);
     }
 
-    /**
-     * Is the player blocked from moving by (val_to_add_x, val_to_add_z)?
-     * update() asks one axis at a time, with a look-ahead of move_speed + buffer_dist so
-     * the player stops just short of things. Sprites with a collision radius block too.
-     */
+    /** Is the player blocked from moving this way? Asked for one axis at a time, so you slide along walls. */
     private boolean isCollisionHorizontal(double val_to_add_x, double val_to_add_z) {
         return isWayBlocked(player_x, player_y, player_z, val_to_add_x, val_to_add_z)
                 || collisionWithSprites(player_x + val_to_add_x, player_z + val_to_add_z);
     }
 
-    /**
-     * Does the map block a move from (x, z) by (add_x, add_z)? For the player y is the eye
-     * height, for a sprite (RA:entityMove) it is the middle of the sprite.
-     *
-     * The player's move starts from where the player is NOW, not from the cell worked out at the
-     * start of the frame: the X part of a move can already have put the player in a new
-     * cell before the Z part is asked about.
-     *
-     * Every cell between here and the look-ahead point is checked, one at a time, so a
-     * big move_speed (RA:playerSetMoveSpeed) can't jump over a thin wall or a solid line.
-     * Stepping from one cell into the next is blocked when:
-     *   - the next cell is outside the map
-     *   - the grid line between them is solid
-     *   - the next cell's floor is at or above y (too high to step up)
-     *   - the next cell's ceiling is at or below y (too low to fit under)
-     * Comparing with y keeps small steps climbable, as before.
-     */
+    /** Does the map block a move from (x, z) by (add_x, add_z)? */
     static boolean isWayBlocked(double from_x, double y, double from_z, double add_x, double add_z) {
         double temp_x = from_x + add_x;
         double temp_z = from_z + add_z;
@@ -399,14 +388,16 @@ public class Camera implements KeyListener, MouseMotionListener, MouseListener, 
 		// The cell the player is in NOW, after this frame's moves (not the one worked out
 		// at the start of the frame).
 		int cell_index = Screen.cellIndexAt(player_x, player_z);
+		step_lag *= 0.8;
+		bob = 0;
 
-		// No world yet, still loading, or standing outside the map? Then there is no
-		// floor to fall onto and no ceiling to bump into. No world is the normal state
-		// during a main menu or a loading screen.
+		// No world to stand on: a menu, a loading screen, or outside the map.
 		if (!world_ready || cell_index < 0) {
 			velocity_y = 0;
 			walk_time = 0;
+			step_lag = 0;
 		} else if (jetpack) {
+			step_lag = 0;
 			double temp_y=player_y;
 			if (isHeld(KeyEvent.VK_SPACE)) { temp_y += move_speed; }
 			else if (isHeld(KeyEvent.VK_CONTROL)) { temp_y -= move_speed; }
@@ -418,6 +409,8 @@ public class Camera implements KeyListener, MouseMotionListener, MouseListener, 
 		    double floor = Screen.cells[cell_index].floor_height + FLOOR_OFFSET;
 
 		    if (temp_y <= floor) {
+		        // Less than FLOOR_OFFSET, so the view never ends up below the floor.
+		        step_lag = Math.min(step_lag + Math.max(0, floor - player_y), 0.8 * FLOOR_OFFSET);
 		        temp_y = floor;
 		        velocity_y = 0;
 		    }
@@ -434,7 +427,7 @@ public class Camera implements KeyListener, MouseMotionListener, MouseListener, 
 		    boolean moving = isHeld(KeyEvent.VK_W) || isHeld(KeyEvent.VK_S) || isHeld(KeyEvent.VK_A) || isHeld(KeyEvent.VK_D);
 		    if (on_floor && moving) {
 		        walk_time += BOB_SPEED;
-		        player_y = temp_y + Math.sin(walk_time) * BOB_AMOUNT;
+		        bob = Math.sin(walk_time) * BOB_AMOUNT;
 		    } else {
 		        walk_time = 0;
 		    }

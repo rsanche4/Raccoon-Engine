@@ -17,16 +17,7 @@ import java.util.Map;
 import org.luaj.vm2.LuaTable;
 import org.luaj.vm2.LuaValue;
 
-/**
- * Everything Lua can call, exposed to scripts as the global "RA".
- *
- *     RA:systemLog("hello", "my_script")
- *
- * Scripts get an instance of this class coerced into their environment, so any
- * public method here is immediately callable from Lua with no registration step.
- * Add a method, recompile, call it. See the USER ZONE at the bottom of the file
- * for where to put your own.
- */
+/** Everything Lua can call, exposed to scripts as the global "RA". */
 public class RaccoonAPI {
 
 	private static final RaccoonAPI api_instance = new RaccoonAPI();
@@ -48,33 +39,29 @@ public class RaccoonAPI {
 
 	// =========================================================== script driving
 
-	/**
-	 * Runs every active script, then every sprite's behaviour script, once.
-	 *
-	 * The heavy lifting (building a Lua environment, compiling source) is cached
-	 * by ScriptRunner, so this is just dispatch now.
-	 */
+	/** Runs every active script, then every sprite's behaviour script, once. */
 	public static void runUserScripts(int[] game_pixels) {
 		api_game_pixels = game_pixels;
 		ResourceManager.active_scripts.sort(Comparator.comparingInt(e -> e.priority));
 
-		// Iterate a snapshot: a script is allowed to call scriptEnd on itself or
+		// Iterate a snapshot: a script is allowed to end itself or
 		// on another script, which mutates the live list mid-loop.
 		List<Event> snapshot = new ArrayList<>(ResourceManager.active_scripts);
 		for (Event ev : snapshot) {
-			int live_index = ResourceManager.active_scripts.indexOf(ev);
-			if (live_index < 0) {
+			if (!ResourceManager.active_scripts.contains(ev)) {
 				continue; // removed by an earlier script this frame
 			}
-			ScriptRunner.run(ev.script_name, LuaValue.varargsOf(new LuaValue[] {
-					LuaValue.valueOf(live_index)
-			}));
+			ScriptRunner.run(ev.script_name, LuaValue.NONE);
 		}
 
 		for (String id : new ArrayList<>(ResourceManager.sprites.keySet())) {
 			Sprite entity = ResourceManager.sprites.get(id);
-			if (entity == null || entity.behavior_script == null) {
-				continue; // removed by an earlier script this frame, or has no script
+			if (entity == null) {
+				continue; // removed by an earlier script this frame
+			}
+			entity.step_lag *= 0.85;
+			if (entity.behavior_script == null) {
+				continue;
 			}
 			ScriptRunner.run(entity.behavior_script, LuaValue.varargsOf(new LuaValue[] {
 					LuaValue.valueOf(entity.sprite_x_pos),
@@ -122,10 +109,7 @@ public class RaccoonAPI {
 		}
 	}
 
-	/**
-	 * The engine's one text renderer. Used by the debug console, the loading
-	 * screen and RA:uiText, so there is a single place where glyph drawing lives.
-	 */
+	/** The engine's one text renderer. */
 	public static void drawString(String text, int x, int y, String font_file, int brightness, int[] game_pixels) {
 		if (game_pixels == null || text == null) return;
 		if (brightness < 0) brightness = 0;
@@ -179,47 +163,24 @@ public class RaccoonAPI {
 		ResourceManager.active_scripts.add(new Event(script_name, priority));
 	}
 
-	public void scriptEnd(int script_index) {
-		if (script_index < 0 || script_index >= ResourceManager.active_scripts.size()) {
-			systemLog("Failed! No script at index " + script_index + ".", "scriptEnd");
-			return;
-		}
-		systemLog("Removing script #" + script_index + ".", "scriptEnd");
-		ResourceManager.active_scripts.remove(script_index);
-	}
-
 	public void scriptEndByName(String script_name) {
 		systemLog("Removing script " + script_name + ".", "scriptEndByName");
 		for (int i = 0; i < ResourceManager.active_scripts.size(); i++) {
 			if (ResourceManager.active_scripts.get(i).script_name.contentEquals(script_name)) {
-				scriptEnd(i);
+				ResourceManager.active_scripts.remove(i);
 				return;
 			}
 		}
 	}
 
-	/**
-	 * Throws away a script's cached environment and compiled code so the next
-	 * run re-reads it from disk. Handy while developing: edit a .lua, call this,
-	 * see the change without restarting.
-	 */
+	/** Makes a script start again from the top, with fresh variables, the next time it runs. */
 	public void scriptReload(String script_name) {
 		systemLog("Reloading " + script_name + ".", "scriptReload");
 		ResourceManager.level_data.remove(script_name);
 		ScriptRunner.forget(script_name);
 	}
 
-	/**
-	 * Lets scripts share code. Runs another script once and gives you what it returns, usually
-	 * a table of functions. Every script that imports it gets the same table.
-	 *
-	 *     -- helpers.lua                          -- any other script
-	 *     local helpers = {}                      local helpers = RA:scriptImport("helpers.lua")
-	 *     function helpers.double(n)              print(helpers.double(4))
-	 *         return n * 2
-	 *     end
-	 *     return helpers
-	 */
+	/** Runs another script once and returns what it returns, usually a table of functions to share. */
 	public LuaValue scriptImport(String script_name) {
 		return ScriptRunner.importScript(script_name);
 	}
@@ -229,9 +190,7 @@ public class RaccoonAPI {
 	private static Sound bgm = null;
 	private static final HashMap<String, Sound> active_se = new HashMap<>();
 
-	/**
-	 * Volume is 0.0 to 1.0. Lua numbers arrive as doubles, hence the signature.
-	 */
+	/** Volume is 0.0 to 1.0. It is not even: 0.5 is almost silent. */
 	public void audioPlayBGM(String bgm_name, boolean loop, double volume) {
 		systemLog("Playing BGM " + bgm_name + ".", "audioPlayBGM");
 		audioStopBGM();
@@ -257,10 +216,7 @@ public class RaccoonAPI {
 		}
 	}
 
-	/**
-	 * Sound effects are tracked by name so they can be stopped or adjusted
-	 * later. Playing a name that is already going restarts it.
-	 */
+	/** Playing a sound effect that is already going restarts it. */
 	public void audioPlaySE(String se_name, boolean loop, double volume) {
 		byte[] data = ResourceManager.getSoundBytes(se_name);
 		if (data == null) {
@@ -298,29 +254,9 @@ public class RaccoonAPI {
 	}
 
 	// ======================================================================= ui
-	//
-	// These draw straight onto the frame buffer AFTER the world has been
-	// rendered, so they always sit on top and ignore the depth buffer. That is
-	// what you want for a HUD.
-	//
-	// Only call them from a script (they need the frame buffer the engine hands
-	// to runUserScripts each frame).
-	//
-	// BRIGHTNESS, and this trips everybody up once:
-	//   0.5  = the image's TRUE colours. This is the value you normally want.
-	//   <0.5 = fades toward black.
-	//   >0.5 = fades toward WHITE, and 1.0 is pure white with no detail left.
-	// It is not a 0-to-full dimmer; 0.5 is the middle of a black-to-white ramp.
-	// That is the same convention the map file uses (every sample map writes
-	// 0.5 for normal lighting), so it is consistent - just not obvious.
+	// Brightness: 0.5 = true colours, lower is darker, 1.0 is pure white.
 
-	/**
-	 * Draws text.
-	 *   text       - what to write
-	 *   x, y       - top-left corner, in the 640x480 internal resolution
-	 *   font_name  - a .ttf in data/fonts, e.g. "system_font.ttf"
-	 *   brightness - 0.0 (black) to 1.0 (white)
-	 */
+	/** x, y is the top left corner, on a 640x480 screen. */
 	public void uiText(String text, int x, int y, String font_name, double brightness) {
 		if (api_game_pixels == null) return;
 		int b = (int) (clamp01(brightness) * (Table.NUM_LIGHT_LEVELS - 1));
@@ -332,14 +268,7 @@ public class RaccoonAPI {
 		uiText(text, x, y, system_font, brightness);
 	}
 
-	/**
-	 * Draws an image from data/pics.
-	 *   pic_name   - e.g. "hud_frame.png"
-	 *   x, y       - top-left corner
-	 *   scale      - 1.0 is original size, 2.0 is double, and so on
-	 *   brightness - 0.0 to 1.0
-	 * Transparent pixels are skipped, so cut-out HUD art works as expected.
-	 */
+	/** Draws an image from data/pics. Scale 1.0 is its own size. */
 	public void uiDraw(String pic_name, int x, int y, double scale, double brightness) {
 		if (api_game_pixels == null) return;
 		Texture pic = ResourceManager.getImage(pic_name);
@@ -366,11 +295,7 @@ public class RaccoonAPI {
 		}
 	}
 
-	/**
-	 * A solid rectangle - health bars, letterboxing, menu backdrops.
-	 * palette_index is 0-255 in the engine palette (15 is white, 0 is black,
-	 * 9 is red). brightness is 0.0 to 1.0.
-	 */
+	/** A solid rectangle. The colour is red * 256 + green * 16 + blue, each 0 to 15. */
 	public void uiFillRect(int x, int y, int w, int h, int palette_index, double brightness) {
 		if (api_game_pixels == null) return;
 		if (palette_index < 0 || palette_index >= Table.NUM_COLORS) return;
@@ -411,9 +336,6 @@ public class RaccoonAPI {
 	}
 
 	// ================================================================= resources
-	//
-	// Nothing is in memory until something asks for it. These let a script say
-	// what it wants ahead of time and throw it away afterwards.
 
 	public void resourceLoad(String name) {
 		ResourceManager.load(name);
@@ -438,11 +360,7 @@ public class RaccoonAPI {
 		return ResourceManager.loadedCount();
 	}
 
-	/**
-	 * Loads a whole folder ("tex", "sprites", "se", ...) on a background thread
-	 * with a loading screen in front of it. Poll RA:loadingIsActive() to know
-	 * when it has finished.
-	 */
+	/** Loads a whole folder ("tex", "sprites", "se", ...) behind a loading screen. */
 	public void resourceLoadFolderAsync(String folder, String loading_text) {
 		runAsync(loading_text, () -> ResourceManager.loadFolder(folder));
 	}
@@ -472,12 +390,7 @@ public class RaccoonAPI {
 		ResourceManager.loading_message = msg;
 	}
 
-	/**
-	 * Shared plumbing for "do this slowly, on another thread, behind a loading
-	 * screen". While is_loading is true Screen draws the loading screen and
-	 * skips both the world render and all scripts, so the background job has the
-	 * world data to itself.
-	 */
+	/** Does a slow job on another thread, behind a loading screen. */
 	private void runAsync(String loading_text, Runnable job) {
 		if (ResourceManager.is_loading) {
 			systemLog("Failed! Something is already loading.", "loading");
@@ -525,16 +438,7 @@ public class RaccoonAPI {
 		return Screen.sprite_render_distance;
 	}
 
-	/**
-	 * Loads a map on a background thread behind a loading screen. Prefer this
-	 * over worldLoadMap for anything bigger than a test room - it keeps the
-	 * window responsive instead of freezing mid-frame.
-	 *
-	 * The loading thread only READS the file (Rmap.read builds a whole new world on
-	 * the side). The new world is swapped in on the game thread at the start of the
-	 * first frame after loading ends (Screen.update), so the player, the scripts and
-	 * the renderer never see a half-built world. A bad file leaves the old one.
-	 */
+	/** Loads a map on a background thread behind a loading screen. */
 	public void worldLoadMapAsync(String mapname, String loading_text) {
 		runAsync(loading_text, () -> {
 			Rmap.World world = readMapFile(mapname);
@@ -544,18 +448,7 @@ public class RaccoonAPI {
 		});
 	}
 
-	/**
-	 * Loads a map from data/maps/ straight away, inside the current frame.
-	 *
-	 * MAP FILES are .rmap files saved by the map editor (Editor.java). The layout,
-	 * and every check made while reading, are in Rmap.java. In short: a grid
-	 * of 1x1 cells, each with its own heights and four surfaces, optional edge settings
-	 * on grid lines, one boundary surface for the map's outer edge, and the map's sprites.
-	 *
-	 * Loading a map removes the previous map's sprites; sprites made by scripts stay.
-	 * If the file is missing or broken, the reason is printed to System.err and the
-	 * world that was loaded before stays as it was.
-	 */
+	/** Loads a map straight away. Sprites made by scripts stay. If the file is broken, the old map stays. */
 	public void worldLoadMap(String mapname) {
 		Rmap.World world = readMapFile(mapname);
 		if (world != null) {
@@ -598,11 +491,7 @@ public class RaccoonAPI {
 		return Screen.cellIndexAt(x, z) >= 0;
 	}
 
-	/**
-	 * Changes the face drawn on the map's outer edge, all the way round.
-	 *   brightness - 0.0 to 1.0, 0.5 = true colours
-	 *   tiled      - 0 or more, as in the map editor
-	 */
+	/** Changes the outer wall of the map. */
 	public void worldSetBoundaryTexture(String texture, double brightness, double tiled, boolean skip_texture) {
 		String problem = surfaceProblem(texture, brightness, tiled);
 		if (problem != null || Screen.cells == null) {
@@ -617,22 +506,7 @@ public class RaccoonAPI {
 	}
 
 	// ============================================================ world: cells
-	//
-	// One cell at a time, by cell coordinates: cell (x, z) covers x..x+1, z..z+1, with
-	// 0 <= x < worldGetMapWidth() and 0 <= z < worldGetMapHeight().
-	//
-	//   surface: 0 = floor, 1 = ceiling, 2 = lower wall, 3 = upper wall
-	//
-	// THE WORLD'S SHAPE NEVER CHANGES: there are deliberately no height setters.
-	// A height change could leave the player inside a floor or sprites floating, and the
-	// engine doesn't try to handle that. What scripts CAN change is how things look.
-	// To retexture an area, loop over its cells.
-	//
-	// Bad input (outside the map, a surface number that doesn't exist, brightness outside
-	// 0..1 ...) does nothing and logs "Failed!" to the debug console.
-	//
-	// THREADING: scripts run in Screen.update after the render threads have finished
-	// (latch.await), and not at all while a map loads, so these never race the renderer.
+	// Scripts can change how cells look, but never their heights.
 
 	/** The floor height of cell (x, z), or -1 if there is no such cell. */
 	public double worldGetCellFloorHeight(int x, int z) {
@@ -661,13 +535,7 @@ public class RaccoonAPI {
 		}
 	}
 
-	/**
-	 * Changes one surface of cell (x, z). Shows from the next frame on.
-	 *   surface    - 0 floor, 1 ceiling, 2 lower wall, 3 upper wall
-	 *   brightness - 0.0 to 1.0, 0.5 = true colours
-	 *   tiled      - 0 or more, as in the map editor
-	 *   skip_texture - true draws nothing there (a skipped ceiling shows the sky)
-	 */
+	/** Surface: 0 = floor, 1 = ceiling, 2 = lower wall, 3 = upper wall. */
 	public void worldSetCellSurface(int x, int z, int surface, String texture, double brightness,
 			double tiled, boolean skip_texture) {
 		Cell cell = cellOrLog(x, z, "worldSetCellSurface");
@@ -714,32 +582,12 @@ public class RaccoonAPI {
 
 	// ============================================================= world: sight
 
-	/**
-	 * Can you see one point from the other? Walls, floors, ceilings and closed middle bands
-	 * are in the way; sprites, and bands with holes in them like fences, are not.
-	 *
-	 *     if RA:worldCanSee(x, y, z, RA:playerGetPosition(0), RA:playerGetPosition(1), RA:playerGetPosition(2)) then
-	 */
+	/** Can you see one point from the other? Sprites and fences are not in the way. */
 	public boolean worldCanSee(double x1, double y1, double z1, double x2, double y2, double z2) {
 		return Screen.freePartOfLine(x1, y1, z1, x2, y2, z2) == 1;
 	}
 
-	/**
-	 * Looks along a level line and tells what is there first, for shooting or "what am I
-	 * looking at?". Direction is the same as the player's. ignore_id is a sprite to look
-	 * past (the one that shoots), or nil. You get a table with:
-	 *
-	 *     type       "sprite", "wall", or "nothing" when the distance is reached first
-	 *     id         the sprite's id, only for "sprite"
-	 *     distance   how far away it is
-	 *     x, z       where that is
-	 *
-	 * Only sprites with a collision radius are found, and at any height, so the player
-	 * doesn't have to aim up or down.
-	 *
-	 *     local hit = RA:worldRaycast(x, y, z, RA:playerGetDirection(), 20, nil)
-	 *     if hit.type == "sprite" then RA:entityRemoveSprite(hit.id) end
-	 */
+	/** What is first in this direction? Returns a table: type ("sprite", "wall" or "nothing"), id, distance, x, z. Only finds sprites with a collision radius. */
 	public LuaTable worldRaycast(double x, double y, double z, double direction, double max_distance, String ignore_id) {
 		double dir_x = Math.cos(direction);
 		double dir_z = Math.sin(direction);
@@ -769,24 +617,9 @@ public class RaccoonAPI {
 	}
 
 	// ============================================================ world: edges
-	//
-	// Edge settings sit on the grid lines BETWEEN cells:
-	//
-	//   orientation 0 = the line of constant X at x, running from z to z+1
-	//   orientation 1 = the line of constant Z at z, running from x to x+1
-	//   band: 0 = bottom override, 1 = middle, 2 = top override
-	//
-	// Only interior lines can have edge settings; the map's outer lines always use the
-	// boundary texture (worldSetBoundaryTexture), so asking for one fails with a log.
-	// A line that ends up with nothing set (not solid, no band enabled) goes back to
-	// having no edge settings at all, exactly like painting "nothing" in the editor.
+	// Edges are the lines between cells. Orientation: 0 = the left side of cell (x, z), 1 = its bottom side.
 
-	/**
-	 * Turns one band of a line on or off, and sets its texture.
-	 *   bottom override - replaces the lower wall seen on this line (a door on one side)
-	 *   middle          - drawn in the opening: fences, glass, grates
-	 *   top override    - replaces the upper wall seen on this line
-	 */
+	/** Band: 0 = instead of the lower wall, 1 = middle (fence, glass), 2 = instead of the upper wall. */
 	public void worldSetEdgeBand(int x, int z, int orientation, int band, boolean enabled, String texture,
 			double brightness, double tiled, boolean skip_texture) {
 		int line = interiorLineOrLog(x, z, orientation, "worldSetEdgeBand");
@@ -900,7 +733,10 @@ public class RaccoonAPI {
 				sprite_z_pos, sprite_length, spritename, behavior_script, actual_brightness,
 				collision_radius, direction_rad);
 		Sprite old = ResourceManager.sprites.put(sprite_id, sprite);
-		if (old != null) sprite.data = old.data;   // still the same sprite to its scripts
+		if (old != null) {   // still the same sprite to its scripts
+			sprite.data = old.data;
+			sprite.step_lag = old.step_lag;
+		}
 	}
 
 	public void entityRemoveSprite(String sprite_id) {
@@ -930,23 +766,13 @@ public class RaccoonAPI {
 		return t;
 	}
 
-	/**
-	 * A sprite's own table, to keep anything in for as long as the sprite exists. Other
-	 * scripts get the same table. nil if there is no such sprite.
-	 *
-	 *     local me = RA:entityData(id)
-	 *     me.health = (me.health or 100) - 10
-	 */
+	/** A sprite's own table, for its health and so on. It lasts as long as the sprite. */
 	public LuaTable entityData(String sprite_id) {
 		Sprite s = ResourceManager.sprites.get(sprite_id);
 		return s == null ? null : s.data;
 	}
 
-	/**
-	 * The ids of the sprites within a distance of (x, z), nearest first.
-	 *
-	 *     for i, id in ipairs(RA:entityFindNear(x, z, 5)) do
-	 */
+	/** The ids of the sprites within a distance of (x, z), nearest first. */
 	public LuaTable entityFindNear(double x, double z, double distance) {
 		ArrayList<Sprite> near = new ArrayList<>(ResourceManager.sprites.values());
 		near.removeIf(s -> Screen.euclidDist(x, z, s.sprite_x_pos, s.sprite_z_pos) > distance);
@@ -956,14 +782,7 @@ public class RaccoonAPI {
 		return ids;
 	}
 
-	/**
-	 * Turns a sprite to a direction and moves it that way, like walking. Walls and solid lines
-	 * stop it; it slides along them, climbs steps lower than its middle, and stays as high
-	 * above the floor as it was. With a collision radius it also stops at the player and at
-	 * other sprites that have one. Returns false if something was in the way.
-	 *
-	 *     if not RA:entityMove(id, direction, 0.03) then ... turn around ... end
-	 */
+	/** Walks a sprite in a direction. It slides along walls and climbs small steps. Returns false if something was in the way. */
 	public boolean entityMove(String sprite_id, double direction, double distance) {
 		Sprite s = ResourceManager.sprites.get(sprite_id);
 		if (s == null) {
@@ -993,7 +812,9 @@ public class RaccoonAPI {
 		double old_floor = Screen.cells[Screen.cellIndexAt(s.sprite_x_pos, s.sprite_z_pos)].floor_height;
 		s.sprite_x_pos += add_x;
 		s.sprite_z_pos += add_z;
-		s.sprite_y_pos += Screen.cells[Screen.cellIndexAt(s.sprite_x_pos, s.sprite_z_pos)].floor_height - old_floor;
+		double step = Screen.cells[Screen.cellIndexAt(s.sprite_x_pos, s.sprite_z_pos)].floor_height - old_floor;
+		s.sprite_y_pos += step;
+		s.step_lag += step;
 		return true;
 	}
 
@@ -1099,46 +920,7 @@ public class RaccoonAPI {
 		user_variables.clear();
 	}
 
-	/**
-	 * SAVING
-	 * ------
-	 * What counts as "the save" is entirely game-specific, so the engine does
-	 * not try to guess. What it can do honestly is persist the store, since that
-	 * is the one place the engine already knows about.
-	 *
-	 * This writes every storeSet value to a plain text file, one per line:
-	 *
-	 *     n|player_hp|100.0         n = number
-	 *     s|current_map|level2.rmap s = string
-	 *     b|has_red_key|true        b = boolean
-	 *
-	 * Text on purpose: you can open a save in an editor and see what went wrong.
-	 *
-	 * LIMITS, and how to grow past them:
-	 *   - only numbers, strings and booleans survive; Lua tables do not. Flatten
-	 *     them ("inv_1", "inv_2", ...) or serialise to a string yourself.
-	 *   - keys cannot contain the '|' separator.
-	 *   - player position, the current map, sprite positions and script state
-	 *     are NOT captured automatically. Put whatever matters into the store
-	 *     before saving:
-	 *
-	 *         RA:storeSet("map",  "level2.rmap")
-	 *         RA:storeSet("px",   RA:playerGetPosition(0))
-	 *         RA:storeSet("py",   RA:playerGetPosition(1))
-	 *         RA:storeSet("pz",   RA:playerGetPosition(2))
-	 *         RA:storeSaveGameState("slot1.sav")
-	 *
-	 *     and put it back on load:
-	 *
-	 *         RA:storeLoadGameState("slot1.sav")
-	 *         RA:worldLoadMapAsync(RA:storeGet("map"), "LOADING")
-	 *         RA:playerSetPosition(RA:storeGet("px"), ..., 0)
-	 *
-	 *   - if you would rather write your own format (binary, versioned, one file
-	 *     per slot), the USER ZONE at the bottom of this file is the place for it.
-	 *
-	 * Returns true on success.
-	 */
+	/** Writes every number, string and boolean from storeSet to a file. Nothing else is saved. */
 	public boolean storeSaveGameState(String filename) {
 		try {
 			StringBuilder sb = new StringBuilder();
@@ -1201,37 +983,7 @@ public class RaccoonAPI {
 	// ============================================================================
 	// USER ZONE - this part is yours
 	// ============================================================================
-	//
-	// Anything you add below is callable from Lua straight away as
-	// RA:yourFunction(...). No registration, no binding step: the whole object
-	// is handed to every script.
-	//
-	// WHY YOU WANT THIS: Lua scripts run every frame and are re-entered from the
-	// top each time. Java is the right home for anything that is hot (runs per
-	// frame over lots of data), or that has to REMEMBER something between
-	// frames. Fields on this class are instance fields on a singleton, so they
-	// simply persist - no store round-trip, no re-parsing, full speed.
-	//
-	// Rough rule: if it is game DESIGN, write it in Lua. If it is a SYSTEM -
-	// pathfinding, an inventory model, a damage table, an AI director - write it
-	// here and let Lua drive it.
-	//
-	// Example: a persistent counter Lua could never keep on its own.
-	//
-	//     private int shots_fired = 0;
-	//
-	//     public void userRegisterShot() {
-	//         shots_fired++;
-	//     }
-	//
-	//     public int userGetShotsFired() {
-	//         return shots_fired;
-	//     }
-	//
-	// then in Lua:  RA:userRegisterShot()   /   local n = RA:userGetShotsFired()
-	//
-	// Keep the "user" prefix on your own methods and they will never collide
-	// with an engine call added later.
+	// Any public method you add here can be called from Lua as RA:yourFunction(...).
 
 	public String userExampleFunc() {
 		return "This is a dummy function. Create your wonderful user-specific functions like this! "
