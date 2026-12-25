@@ -4,7 +4,6 @@ import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.locks.LockSupport;
 
 import javax.swing.JPanel;
 
@@ -68,7 +67,7 @@ public class Main implements Runnable {
         double delta = 0;
         while (running) {
             long now = System.nanoTime();
-            delta += (now - lastTime) / nsPerFrame;
+            delta = Math.min(2, delta + (now - lastTime) / nsPerFrame);   // after a freeze, carry on instead of catching up
             lastTime = now;
             boolean updated = false;
             while (delta >= 1) {
@@ -77,7 +76,6 @@ public class Main implements Runnable {
                 updated = true;
             }
             if (updated) render();
-            else LockSupport.parkNanos(1_000_000);   // rest 1 ms instead of spinning
         }
     }
 
