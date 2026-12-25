@@ -9,7 +9,7 @@ public class JavaSwingRenderer implements Renderer {
 
     private int[] pixels;
     private BufferedImage image;
-    private JFrame frame;
+    public static final JFrame frame = new JFrame("Raccoon Engine");
     public JPanel panel;
 
     public JavaSwingRenderer() {
@@ -27,7 +27,6 @@ public class JavaSwingRenderer implements Renderer {
         };
         panel.setPreferredSize(new Dimension(Table.USER_SCREEN_SIZE_W, Table.USER_SCREEN_SIZE_H));
 
-        frame = new JFrame("Raccoon Engine");
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         frame.setUndecorated(true);
         frame.add(panel);

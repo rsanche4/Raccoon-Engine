@@ -148,6 +148,11 @@ public class RaccoonAPI {
 		return Main.frame_num;
 	}
 
+	/** The name of your game, for the taskbar. */
+	public void systemSetTitle(String title) {
+		JavaSwingRenderer.frame.setTitle(title);
+	}
+
 	public void systemQuit() {
 		System.exit(0);
 	}
