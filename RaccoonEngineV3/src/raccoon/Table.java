@@ -109,9 +109,6 @@ public class Table {
     }
     
     public static int findClosestColorIndex(int r, int g, int b) {
-    	r = Math.max(0, Math.min(255, r));
-        g = Math.max(0, Math.min(255, g));
-        b = Math.max(0, Math.min(255, b));
         return ((r + 8) / 17) * 256 + ((g + 8) / 17) * 16 + ((b + 8) / 17);
     }
 }

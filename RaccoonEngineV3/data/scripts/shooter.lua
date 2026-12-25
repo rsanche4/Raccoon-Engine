@@ -47,7 +47,7 @@ RA:worldSetSkybox(map.sky, 0.5)
 RA:worldClearFog()                      -- from the last map
 if map.fog then RA:worldSetFog(map.fog.color, map.fog.near, map.fog.far) end
 RA:playerSetPosition(map.x, RA:worldGetCellFloorHeight(math.floor(map.x), math.floor(map.z)) + 1, map.z, map.direction)
-RA:playerSetWalk(1.0, 0, 0)
+RA:playerSetWalk(1.0)
 RA:playerSetMoveSpeed(MOVE_SPEED)        -- game over sets it to 0
 RA:audioPlayBGM("game.wav", true, 0.9)
 if map.sound then RA:audioPlaySE(map.sound, true, 0.85) end   -- waves, rain, wind

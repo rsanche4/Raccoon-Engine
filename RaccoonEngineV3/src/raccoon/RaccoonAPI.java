@@ -1,6 +1,5 @@
 package raccoon;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -51,7 +50,7 @@ public class RaccoonAPI {
 			if (!ResourceManager.active_scripts.contains(ev)) {
 				continue; // removed by an earlier script this frame
 			}
-			ScriptRunner.run(ev.script_name, LuaValue.NONE, () -> ResourceManager.active_scripts.contains(ev));
+			ScriptRunner.run(ev.script_name, LuaValue.NONE);
 		}
 
 		for (String id : new ArrayList<>(ResourceManager.sprites.keySet())) {
@@ -73,7 +72,7 @@ public class RaccoonAPI {
 					LuaValue.valueOf(entity.ID),
 					LuaValue.valueOf(entity.collision_radius),
 					LuaValue.valueOf(entity.direction_rad)
-			}), () -> ResourceManager.sprites.containsKey(id));
+			}));
 		}
 	}
 
@@ -111,9 +110,6 @@ public class RaccoonAPI {
 
 	/** The engine's one text renderer. */
 	public static void drawString(String text, int x, int y, String font_file, int brightness, int[] game_pixels) {
-		if (game_pixels == null || text == null) return;
-		if (brightness < 0) brightness = 0;
-		if (brightness >= Table.NUM_LIGHT_LEVELS) brightness = Table.NUM_LIGHT_LEVELS - 1;
 		int cursor_x = x;
 		for (char c : text.toCharArray()) {
 			Texture glyph = ResourceManager.getGlyph(c, font_file);
@@ -191,16 +187,8 @@ public class RaccoonAPI {
 	/** Every sound played so far, by file name. */
 	private static final HashMap<String, Sound> sounds = new HashMap<>();
 
-	private Sound playSound(String name, boolean loop, double volume, String system_call) {
-		Sound sound = sounds.get(name);
-		if (sound == null) {
-			if (ResourceManager.getSoundBytes(name) == null) {
-				systemLog("Failed! No such sound: " + name, system_call);
-				return null;
-			}
-			sound = new Sound(name);
-			sounds.put(name, sound);
-		}
+	private Sound playSound(String name, boolean loop, double volume) {
+		Sound sound = sounds.computeIfAbsent(name, n -> new Sound(n));
 		sound.play(loop, (float) volume);
 		return sound;
 	}
@@ -209,7 +197,7 @@ public class RaccoonAPI {
 	public void audioPlayBGM(String bgm_name, boolean loop, double volume) {
 		systemLog("Playing BGM " + bgm_name + ".", "audioPlayBGM");
 		audioStopBGM();
-		bgm = playSound(bgm_name, loop, volume, "audioPlayBGM");
+		bgm = playSound(bgm_name, loop, volume);
 	}
 
 	public void audioChangeBGMVol(double volume) {
@@ -225,7 +213,7 @@ public class RaccoonAPI {
 
 	/** Up to 4 of the same sound effect can overlap. A looping one restarts. */
 	public void audioPlaySE(String se_name, boolean loop, double volume) {
-		playSound(se_name, loop, volume, "audioPlaySE");
+		playSound(se_name, loop, volume);
 	}
 
 	public void audioChangeSEVol(String se_name, double volume) {
@@ -248,9 +236,7 @@ public class RaccoonAPI {
 
 	/** x, y is the top left corner, on a 640x480 screen. */
 	public void uiText(String text, int x, int y, String font_name, double brightness) {
-		if (api_game_pixels == null) return;
-		int b = (int) (clamp01(brightness) * (Table.NUM_LIGHT_LEVELS - 1));
-		drawString(text, x, y, font_name, b, api_game_pixels);
+		drawString(text, x, y, font_name, lightLevel(brightness), api_game_pixels);
 	}
 
 	/** Same as uiText but with the built-in font, for quick HUD work. */
@@ -260,23 +246,18 @@ public class RaccoonAPI {
 
 	/** Draws an image from data/pics. Scale 1.0 is its own size. */
 	public void uiDraw(String pic_name, int x, int y, double scale, double brightness) {
-		if (api_game_pixels == null) return;
 		Texture pic = ResourceManager.getImage(pic_name);
-		if (pic == null) return;
-		if (scale <= 0) scale = 1;
-		int b = (int) (clamp01(brightness) * (Table.NUM_LIGHT_LEVELS - 1));
+		int b = lightLevel(brightness);
 		int out_w = (int) (pic.IMG_WID * scale);
 		int out_h = (int) (pic.IMG_HEI * scale);
 		for (int oy = 0; oy < out_h; oy++) {
 			int screen_y = y + oy;
 			if (screen_y < 0 || screen_y >= Main.GAME_HEI) continue;
 			int src_v = (int) (oy / scale);
-			if (src_v >= pic.IMG_HEI) continue;
 			for (int ox = 0; ox < out_w; ox++) {
 				int screen_x = x + ox;
 				if (screen_x < 0 || screen_x >= Main.GAME_WID) continue;
 				int src_u = (int) (ox / scale);
-				if (src_u >= pic.IMG_WID) continue;
 				int color = pic.pixels[src_v * pic.IMG_WID + src_u];
 				if (color >= 0) {
 					api_game_pixels[screen_y * Main.GAME_WID + screen_x] = Table.SHADE_TABLE[b][color];
@@ -287,10 +268,7 @@ public class RaccoonAPI {
 
 	/** A solid rectangle. The colour is red * 256 + green * 16 + blue, each 0 to 15. */
 	public void uiFillRect(int x, int y, int w, int h, int palette_index, double brightness) {
-		if (api_game_pixels == null) return;
-		if (palette_index < 0 || palette_index >= Table.NUM_COLORS) return;
-		int b = (int) (clamp01(brightness) * (Table.NUM_LIGHT_LEVELS - 1));
-		int color = Table.SHADE_TABLE[b][palette_index];
+		int color = Table.SHADE_TABLE[lightLevel(brightness)][palette_index];
 		for (int oy = 0; oy < h; oy++) {
 			int screen_y = y + oy;
 			if (screen_y < 0 || screen_y >= Main.GAME_HEI) continue;
@@ -304,7 +282,6 @@ public class RaccoonAPI {
 
 	/** Width in pixels the given text would take, for centring things. */
 	public int uiTextWidth(String text, String font_name) {
-		if (text == null) return 0;
 		int total = 0;
 		for (char c : text.toCharArray()) {
 			Texture glyph = ResourceManager.getGlyph(c, font_name);
@@ -321,8 +298,9 @@ public class RaccoonAPI {
 		return Main.GAME_HEI;
 	}
 
-	private static double clamp01(double v) {
-		return v < 0 ? 0 : (v > 1 ? 1 : v);
+	/** A brightness of 0.0 to 1.0 as one of the engine's light levels. */
+	private static int lightLevel(double brightness) {
+		return (int) (Math.max(0, Math.min(1, brightness)) * (Table.NUM_LIGHT_LEVELS - 1));
 	}
 
 	// ================================================================= resources
@@ -334,15 +312,12 @@ public class RaccoonAPI {
 	public void resourceUnload(String name) {
 		systemLog("Unloading " + name + ".", "resourceUnload");
 		ResourceManager.unload(name);
-		Sound sound = sounds.get(name);
-		if (sound != null) sound.unload();
 	}
 
-	/** Frees every cached asset, except sounds that are playing. The catalog stays, so anything reloads on demand. */
+	/** Frees every cached asset. The catalog stays, so anything reloads on demand. */
 	public void resourceUnloadAll() {
 		systemLog("Unloading all cached assets.", "resourceUnloadAll");
 		ResourceManager.unloadAll();
-		for (Sound sound : sounds.values()) sound.unload();
 	}
 
 	public boolean resourceIsLoaded(String name) {
@@ -385,27 +360,13 @@ public class RaccoonAPI {
 
 	/** Does a slow job on another thread, behind a loading screen. */
 	private void runAsync(String loading_text, Runnable job) {
-		if (ResourceManager.is_loading) {
-			systemLog("Failed! Something is already loading.", "loading");
-			return;
-		}
-		ResourceManager.loading_message = (loading_text == null || loading_text.isEmpty())
-				? "LOADING" : loading_text;
+		ResourceManager.loading_message = loading_text == null ? "LOADING" : loading_text;
 		ResourceManager.loading_progress = -1;
 		ResourceManager.is_loading = true;
-		Thread t = new Thread(() -> {
-			try {
-				job.run();
-			} catch (Exception e) {
-				System.err.println("[RaccoonAPI] Background load failed: " + e.getMessage());
-				e.printStackTrace();
-			} finally {
-				ResourceManager.loading_progress = 1;
-				ResourceManager.is_loading = false;
-			}
-		}, "raccoon_loading_thread");
-		t.setDaemon(true);
-		t.start();
+		new Thread(() -> {
+			job.run();
+			ResourceManager.is_loading = false;
+		}, "raccoon_loading_thread").start();
 	}
 
 	// ==================================================================== world
@@ -413,7 +374,7 @@ public class RaccoonAPI {
 	public void worldSetSkybox(String skyboxname, double brightness) {
 		systemLog("Setting skybox to " + skyboxname + ".", "worldSetSkybox");
 		Screen.skybox = skyboxname;
-		Screen.skybox_brightness = (int) (clamp01(brightness) * (Table.NUM_LIGHT_LEVELS - 1));
+		Screen.skybox_brightness = lightLevel(brightness);
 	}
 
 	public void worldSetSkyboxOffset(int offset) {
@@ -424,7 +385,7 @@ public class RaccoonAPI {
 	/** Fog in a palette colour. It starts at near and hides everything from far on, the sky too. */
 	public void worldSetFog(int color, double near, double far) {
 		systemLog("Setting fog from " + near + " to " + far + ".", "worldSetFog");
-		Screen.setFog(Math.max(0, Math.min(Table.NUM_COLORS - 1, color)), near, far);
+		Screen.setFog(color, near, far);
 	}
 
 	public void worldClearFog() {
@@ -444,50 +405,31 @@ public class RaccoonAPI {
 
 	/** Loads a map on a background thread behind a loading screen. */
 	public void worldLoadMapAsync(String mapname, String loading_text) {
-		runAsync(loading_text, () -> {
-			Rmap.World world = readMapFile(mapname);
-			if (world != null) {
-				Screen.pending_world = world;
-			}
-		});
+		runAsync(loading_text, () -> Screen.pending_world = readMapFile(mapname));
 	}
 
-	/** Loads a map straight away. Sprites made by scripts stay. If the file is broken, the old map stays. */
+	/** Loads a map straight away. Sprites made by scripts stay. */
 	public void worldLoadMap(String mapname) {
-		Rmap.World world = readMapFile(mapname);
-		if (world != null) {
-			Screen.installWorld(world);
-		}
+		Screen.installWorld(readMapFile(mapname));
 	}
 
-	/** Reads and checks a map file. Returns null (after saying why) if it can't be used. */
 	private Rmap.World readMapFile(String mapname) {
 		systemLog("Loading map " + mapname + ".", "worldLoadMap");
-		byte[] data = ResourceManager.getBytes(mapname);
-		if (data == null) {
-			System.err.println("[worldLoadMap] FAILED: there is no map called '" + mapname + "' in data/maps/.");
-			systemLog("Failed! No such map: " + mapname, "worldLoadMap");
-			return null;
-		}
 		try {
-			return Rmap.read(data);
+			return Rmap.read(ResourceManager.getBytes(mapname));
 		} catch (IOException e) {
-			// Deliberately printed to stderr, not just systemLog: systemLog is a no-op
-			// whenever the debug console is off, and a broken map must never fail silently.
-			System.err.println("[worldLoadMap] FAILED to read '" + mapname + "': " + e.getMessage());
-			systemLog("Failed to read map data: " + e.getMessage(), "worldLoadMap");
-			return null;
+			throw new RuntimeException("Could not read the map " + mapname + ".", e);
 		}
 	}
 
 	/** Width of the loaded map in cells (X), or 0 with no map. */
 	public int worldGetMapWidth() {
-		return Screen.cells == null ? 0 : Screen.map_width;
+		return Screen.map_width;
 	}
 
 	/** Height of the loaded map in cells (Z), or 0 with no map. */
 	public int worldGetMapHeight() {
-		return Screen.cells == null ? 0 : Screen.map_height;
+		return Screen.map_height;
 	}
 
 	/** True if the world position (x, z) is on the loaded map. */
@@ -497,11 +439,6 @@ public class RaccoonAPI {
 
 	/** Changes the outer wall of the map. */
 	public void worldSetBoundaryTexture(String texture, double brightness, double tiled, boolean skip_texture) {
-		String problem = surfaceProblem(texture, brightness, tiled);
-		if (problem != null || Screen.cells == null) {
-			systemLog("Failed! " + (problem != null ? problem : "No map is loaded."), "worldSetBoundaryTexture");
-			return;
-		}
 		systemLog("Setting the boundary texture to " + texture + ".", "worldSetBoundaryTexture");
 		Screen.boundary_texture = texture;
 		Screen.boundary_brightness = lightLevel(brightness);
@@ -524,19 +461,16 @@ public class RaccoonAPI {
 		return cell == null ? -1 : cell.ceil_height;
 	}
 
-	/** The texture of one surface of cell (x, z), or nil if there is no such cell or surface. */
+	/** The texture of one surface of cell (x, z), or nil if there is no such cell. */
 	public String worldGetCellTexture(int x, int z, int surface) {
 		Cell cell = cellOrLog(x, z, "worldGetCellTexture");
 		if (cell == null) return null;
-		switch (surface) {
-			case 0: return cell.floor_texture;
-			case 1: return cell.ceil_texture;
-			case 2: return cell.lower_texture;
-			case 3: return cell.upper_texture;
-			default:
-				systemLog("Failed! Surface must be 0 (floor), 1 (ceiling), 2 (lower wall) or 3 (upper wall).", "worldGetCellTexture");
-				return null;
-		}
+		return switch (surface) {
+			case 0 -> cell.floor_texture;
+			case 1 -> cell.ceil_texture;
+			case 2 -> cell.lower_texture;
+			default -> cell.upper_texture;
+		};
 	}
 
 	/** Surface: 0 = floor, 1 = ceiling, 2 = lower wall, 3 = upper wall. */
@@ -544,11 +478,6 @@ public class RaccoonAPI {
 			double tiled, boolean skip_texture) {
 		Cell cell = cellOrLog(x, z, "worldSetCellSurface");
 		if (cell == null) return;
-		String problem = surfaceProblem(texture, brightness, tiled);
-		if (problem != null) {
-			systemLog("Failed! " + problem, "worldSetCellSurface");
-			return;
-		}
 		int light = lightLevel(brightness);
 		switch (surface) {
 			case 0 -> {
@@ -569,15 +498,11 @@ public class RaccoonAPI {
 				cell.lower_tiled = tiled;
 				cell.lower_skip_texture = skip_texture;
 			}
-			case 3 -> {
+			default -> {
 				cell.upper_texture = texture;
 				cell.upper_brightness = light;
 				cell.upper_tiled = tiled;
 				cell.upper_skip_texture = skip_texture;
-			}
-			default -> {
-				systemLog("Failed! Surface must be 0 (floor), 1 (ceiling), 2 (lower wall) or 3 (upper wall).", "worldSetCellSurface");
-				return;
 			}
 		}
 		// The cell may now look like its neighbours, or stop looking like them.
@@ -626,17 +551,7 @@ public class RaccoonAPI {
 	/** Band: 0 = instead of the lower wall, 1 = middle (fence, glass), 2 = instead of the upper wall. */
 	public void worldSetEdgeBand(int x, int z, int orientation, int band, boolean enabled, String texture,
 			double brightness, double tiled, boolean skip_texture) {
-		int line = interiorLineOrLog(x, z, orientation, "worldSetEdgeBand");
-		if (line < 0) return;
-		if (band < 0 || band > 2) {
-			systemLog("Failed! Band must be 0 (bottom override), 1 (middle) or 2 (top override).", "worldSetEdgeBand");
-			return;
-		}
-		String problem = surfaceProblem(texture, brightness, tiled);
-		if (problem != null) {
-			systemLog("Failed! " + problem, "worldSetEdgeBand");
-			return;
-		}
+		int line = Screen.lineIndex(x, z, orientation);
 		Edge edge = edgeForChange(line);
 		int light = lightLevel(brightness);
 		if (band == 0) {
@@ -663,18 +578,15 @@ public class RaccoonAPI {
 
 	/** Makes a line block the player (a fence, an invisible wall) or stop blocking. */
 	public void worldSetEdgeSolid(int x, int z, int orientation, boolean is_solid) {
-		int line = interiorLineOrLog(x, z, orientation, "worldSetEdgeSolid");
-		if (line < 0) return;
+		int line = Screen.lineIndex(x, z, orientation);
 		Edge edge = edgeForChange(line);
 		edge.solid = is_solid;
 		storeEdge(line, edge, x, z, orientation);
 	}
 
-	/** True if a line is set to block the player. False (with a log) for outer or missing lines. */
+	/** True if a line is set to block the player. */
 	public boolean worldGetEdgeSolid(int x, int z, int orientation) {
-		int line = interiorLineOrLog(x, z, orientation, "worldGetEdgeSolid");
-		if (line < 0) return false;
-		Edge edge = Screen.verticals[line];
+		Edge edge = Screen.verticals[Screen.lineIndex(x, z, orientation)];
 		return edge != null && edge.solid;
 	}
 
@@ -686,21 +598,6 @@ public class RaccoonAPI {
 			return null;
 		}
 		return Screen.cells[z * Screen.map_width + x];
-	}
-
-	/** The slot of an interior line, or -1 (after logging why) for outer or missing lines. */
-	private int interiorLineOrLog(int x, int z, int orientation, String call) {
-		int line = Screen.lineIndex(x, z, orientation);
-		if (line < 0) {
-			systemLog("Failed! There is no line x " + x + ", z " + z + ", orientation " + orientation
-					+ " in the loaded map (orientation is 0 or 1).", call);
-			return -1;
-		}
-		if (Screen.isOuterLine(Screen.map_width, Screen.map_height, x, z, orientation)) {
-			systemLog("Failed! That is an outer line of the map. Use worldSetBoundaryTexture for those.", call);
-			return -1;
-		}
-		return line;
 	}
 
 	/** The line's edge settings, or fresh empty ones if it has none yet. */
@@ -715,24 +612,12 @@ public class RaccoonAPI {
 		Screen.refreshLine(x, z, orientation);
 	}
 
-	/** What is wrong with these surface settings, or null. The same rules as map files. */
-	private String surfaceProblem(String texture, double brightness, double tiled) {
-		if (texture == null) return "A texture name is needed.";
-		if (!(brightness >= 0 && brightness <= 1)) return "Brightness must be 0 to 1.";
-		if (!(tiled >= 0) || Double.isInfinite(tiled)) return "Tiled must be 0 or more.";
-		return null;
-	}
-
-	private int lightLevel(double brightness) {
-		return (int) (brightness * (Table.NUM_LIGHT_LEVELS - 1));
-	}
-
 	// =================================================================== entity
 
 	public void entityUpsertSprite(String sprite_id, double sprite_x_pos, double sprite_y_pos,
 			double sprite_z_pos, double sprite_length, double sprite_brightness, String spritename,
 			String behavior_script, double collision_radius, double direction_rad) {
-		int actual_brightness = (int) (clamp01(sprite_brightness) * (Table.NUM_LIGHT_LEVELS - 1));
+		int actual_brightness = lightLevel(sprite_brightness);
 		Sprite sprite = new Sprite(sprite_id, sprite_x_pos, sprite_y_pos,
 				sprite_z_pos, sprite_length, spritename, behavior_script, actual_brightness,
 				collision_radius, direction_rad);
@@ -789,10 +674,6 @@ public class RaccoonAPI {
 	/** Walks a sprite in a direction. It slides along walls and climbs small steps. Returns false if something was in the way. */
 	public boolean entityMove(String sprite_id, double direction, double distance) {
 		Sprite s = ResourceManager.sprites.get(sprite_id);
-		if (s == null) {
-			systemLog("Failed! There is no sprite " + sprite_id + ".", "entityMove");
-			return false;
-		}
 		s.direction_rad = ((direction % Table.pi2) + Table.pi2) % Table.pi2;
 		// One direction at a time, so what blocks one still lets it slide along the other.
 		boolean moved_x = moveSprite(s, Math.cos(direction) * distance, 0);
@@ -877,12 +758,10 @@ public class RaccoonAPI {
 		Camera.jetpack = true;
 	}
 
-	public void playerSetWalk(double floor_offset, double bob_speed, double bob_amount) {
-		systemLog("Turning off jetpack. Setting walking variables.", "playerSetWalk");
+	public void playerSetWalk(double floor_offset) {
+		systemLog("Turning off jetpack. Eye height=" + floor_offset + ".", "playerSetWalk");
 		Camera.jetpack = false;
 		Camera.FLOOR_OFFSET = floor_offset;
-		Camera.BOB_SPEED = bob_speed;
-		Camera.BOB_AMOUNT = bob_amount;
 	}
 
 	public void playerSetGravity(double grav) {
@@ -932,18 +811,12 @@ public class RaccoonAPI {
 			for (Map.Entry<String, Object> e : user_variables.entrySet()) {
 				String key = e.getKey();
 				Object val = e.getValue();
-				if (key.contains("|")) {
-					systemLog("Skipping key with '|' in it: " + key, "storeSaveGameState");
-					continue;
-				}
 				if (val instanceof Number) {
 					sb.append("n|").append(key).append("|").append(((Number) val).doubleValue()).append("\n");
 				} else if (val instanceof Boolean) {
 					sb.append("b|").append(key).append("|").append(val).append("\n");
 				} else if (val instanceof String) {
 					sb.append("s|").append(key).append("|").append(((String) val).replace("\n", " ")).append("\n");
-				} else if (val != null) {
-					systemLog("Skipping key '" + key + "': cannot save a " + val.getClass().getSimpleName() + ".", "storeSaveGameState");
 				}
 			}
 			Path p = Paths.get(filename);
@@ -956,31 +829,24 @@ public class RaccoonAPI {
 		}
 	}
 
-	/** Puts the store back to how it was when storeSaveGameState wrote this file. */
+	/** Puts the store back to how it was when storeSaveGameState wrote this file. Returns false if there is no such file. */
 	public boolean storeLoadGameState(String filename) {
-		File f = new File(filename);
-		if (!f.exists()) {
-			systemLog("No save file at " + filename + ".", "storeLoadGameState");
-			return false;
-		}
 		try {
 			HashMap<String, Object> saved = new HashMap<>();
-			for (String line : Files.readAllLines(f.toPath(), StandardCharsets.UTF_8)) {
-				if (line.isEmpty() || line.startsWith("#")) continue;
+			for (String line : Files.readAllLines(Paths.get(filename), StandardCharsets.UTF_8)) {
+				if (line.startsWith("#")) continue;
 				String[] parts = line.split("\\|", 3);
-				if (parts.length != 3) continue;
 				switch (parts[0]) {
 					case "n" -> saved.put(parts[1], Double.parseDouble(parts[2]));
 					case "b" -> saved.put(parts[1], Boolean.parseBoolean(parts[2]));
 					case "s" -> saved.put(parts[1], parts[2]);
-					default -> systemLog("Unknown save line type '" + parts[0] + "'.", "storeLoadGameState");
 				}
 			}
 			user_variables = saved;
 			systemLog("Loaded " + filename + ".", "storeLoadGameState");
 			return true;
-		} catch (Exception ex) {
-			systemLog("Failed to load: " + ex.getMessage(), "storeLoadGameState");
+		} catch (IOException ex) {
+			systemLog("No save file at " + filename + ".", "storeLoadGameState");
 			return false;
 		}
 	}

@@ -85,7 +85,6 @@ public class Rpk {
 		long running_offset = 0;
 		for (String folder : folders) {
 			File dir = new File(data_folder, folder);
-			if (!dir.isDirectory()) continue;
 			File[] listed = dir.listFiles(File::isFile);
 			if (listed == null) continue;
 			for (File f : listed) {

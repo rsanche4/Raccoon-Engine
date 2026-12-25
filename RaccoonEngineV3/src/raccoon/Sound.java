@@ -39,12 +39,8 @@ public class Sound {
                 applyVolume(clip, volume);
                 clip.setFramePosition(0);
                 clip.loop(loop ? Clip.LOOP_CONTINUOUSLY : 0);
-                // It says it is active a moment later. Wait for that, or unload() could close it.
-                for (int i = 0; i < 50 && !clip.isActive(); i++) Thread.sleep(1);
             } catch (Exception e) {
-                // Without a sound device, the game goes on in silence.
-                System.err.println("[Sound] Could not play audio (" + e.getClass().getSimpleName()
-                        + ": " + e.getMessage() + "). Continuing without sound.");
+                e.printStackTrace();
             }
         });
     }
@@ -66,14 +62,11 @@ public class Sound {
         background.execute(this::stopClips);
     }
 
-    /** Frees the memory it uses, except for what is playing. It can still be played again. */
+    /** Frees its memory. Call stop() first. It can still be played again. */
     public void unload() {
         background.execute(() -> {
-            clips.removeIf(clip -> {
-                if (clip.isActive()) return false;
-                clip.close();
-                return true;
-            });
+            clips.forEach(Clip::close);
+            clips.clear();
             ResourceManager.sounds.remove(name);
         });
     }

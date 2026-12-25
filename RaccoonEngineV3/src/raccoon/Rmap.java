@@ -4,13 +4,10 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
-import java.io.EOFException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 
 /** Reads and writes .rmap map files (format version 1) - the files the map editor saves into data/maps/. */
@@ -18,7 +15,7 @@ public class Rmap {
 
 	public static final int VERSION = 1;
 
-	/** One map file, fully read and checked, ready for Screen.installWorld. */
+	/** One map file, read and ready for Screen.installWorld. */
 	public static class World {
 		public int map_width;
 		public int map_height;
@@ -110,164 +107,78 @@ public class Rmap {
 
 	public static World read(byte[] data) throws IOException {
 		DataInputStream in = new DataInputStream(new ByteArrayInputStream(data));
-		try {
-			return readWorld(in, data.length);
-		} catch (EOFException e) {
-			throw new IOException("The file ends too early. It is cut off, or it is not an .rmap file.");
+		if (!new String(in.readNBytes(4), StandardCharsets.US_ASCII).equals("RMAP")
+				|| in.readUnsignedShort() != VERSION) {
+			throw new IOException("This is not a version " + VERSION + " .rmap file.");
 		}
-	}
-
-	private static World readWorld(DataInputStream in, int file_length) throws IOException {
-		// ---------------------------------------------------------------- header
-		byte[] magic = new byte[4];
-		in.readFully(magic);
-		if (!new String(magic, StandardCharsets.US_ASCII).equals("RMAP")) {
-			throw new IOException("This is not an .rmap file (it does not start with \"RMAP\").");
-		}
-		int version = in.readUnsignedShort();
-		if (version > VERSION) {
-			throw new IOException("This map was saved by a newer editor (format version " + version
-					+ "). This engine reads version " + VERSION + ".");
-		}
-		if (version != VERSION) {
-			throw new IOException("Unknown .rmap format version " + version + ".");
-		}
-
 		World w = new World();
 		w.map_width = in.readUnsignedShort();
 		w.map_height = in.readUnsignedShort();
-		if (w.map_width < 1 || w.map_width > Screen.LIMIT_MAP_COORD
-				|| w.map_height < 1 || w.map_height > Screen.LIMIT_MAP_COORD) {
-			throw new IOException("The map size " + w.map_width + " x " + w.map_height
-					+ " is not allowed. Width and height must be 1 to " + Screen.LIMIT_MAP_COORD + ".");
-		}
-		int width = w.map_width;
-		int height = w.map_height;
-
-		// ------------------------------------------------------ boundary surface
-		String where = "The boundary surface";
 		w.boundary_texture = readString(in);
-		w.boundary_brightness = readBrightness(in, where);
-		w.boundary_tiled = readTiled(in, where);
-		w.boundary_skip_texture = readFlag(in);
+		w.boundary_brightness = readBrightness(in);
+		w.boundary_tiled = in.readDouble();
+		w.boundary_skip_texture = in.readBoolean();
 
-		// --------------------------------------------------- cell settings table
-		long entry_count = in.readInt() & 0xFFFFFFFFL;
-		if (entry_count < 1) {
-			throw new IOException("The cell settings table is empty.");
-		}
-		// Every entry takes well over one byte, so a count bigger than the file is damage,
-		// and must not make us allocate a giant array.
-		if (entry_count > file_length) {
-			throw new IOException("The file is damaged: the cell settings table claims " + entry_count + " entries.");
-		}
-		Cell[] table = new Cell[(int) entry_count];
+		// The cell settings table: every different cell once.
+		Cell[] table = new Cell[in.readInt()];
 		for (int i = 0; i < table.length; i++) {
-			table[i] = readCell(in, "Cell settings entry " + i);
+			table[i] = readCell(in);
 		}
-
-		// ----------------------------------------------------------------- cells
 		// Every cell gets its OWN copy of its table entry, so a script changing one
 		// cell can never change another.
-		w.cells = new Cell[width * height];
+		w.cells = new Cell[w.map_width * w.map_height];
 		for (int i = 0; i < w.cells.length; i++) {
-			long index = in.readInt() & 0xFFFFFFFFL;
-			if (index >= table.length) {
-				throw new IOException("Cell (" + (i % width) + ", " + (i / width) + ") uses settings entry " + index
-						+ ", but the table only has " + table.length + " entries.");
-			}
-			w.cells[i] = copyCell(table[(int) index]);
+			w.cells[i] = copyCell(table[in.readInt()]);
 		}
 
-		// ----------------------------------------------------------------- edges
-		w.verticals = new Edge[(width + 1) * (height + 1) * 2];
-		long edge_count = in.readInt() & 0xFFFFFFFFL;
-		if (edge_count > file_length) {
-			throw new IOException("The file is damaged: it claims " + edge_count + " edges.");
-		}
-		for (long n = 0; n < edge_count; n++) {
+		w.verticals = new Edge[(w.map_width + 1) * (w.map_height + 1) * 2];
+		int edge_count = in.readInt();
+		for (int i = 0; i < edge_count; i++) {
 			int x = in.readUnsignedShort();
 			int z = in.readUnsignedShort();
 			int orientation = in.readUnsignedByte();
-			where = "The edge at x " + x + ", z " + z + ", orientation " + orientation;
-			if (orientation > 1) {
-				throw new IOException(where + ": orientation must be 0 (constant-X line) or 1 (constant-Z line).");
-			}
-			if (!isInteriorLine(width, height, x, z, orientation)) {
-				throw new IOException(where + " is not on an interior line. Edge settings cannot go on the map's outer lines.");
-			}
 			Edge e = new Edge();
-			e.solid = readFlag(in);
-			e.bottom_enabled = readFlag(in);
+			e.solid = in.readBoolean();
+			e.bottom_enabled = in.readBoolean();
 			e.bottom_texture = readString(in);
-			e.bottom_brightness = readBrightness(in, where + ", bottom band");
-			e.bottom_tiled = readTiled(in, where + ", bottom band");
-			e.bottom_skip_texture = readFlag(in);
-			e.middle_enabled = readFlag(in);
+			e.bottom_brightness = readBrightness(in);
+			e.bottom_tiled = in.readDouble();
+			e.bottom_skip_texture = in.readBoolean();
+			e.middle_enabled = in.readBoolean();
 			e.middle_texture = readString(in);
-			e.middle_brightness = readBrightness(in, where + ", middle band");
-			e.middle_tiled = readTiled(in, where + ", middle band");
-			e.middle_skip_texture = readFlag(in);
-			e.top_enabled = readFlag(in);
+			e.middle_brightness = readBrightness(in);
+			e.middle_tiled = in.readDouble();
+			e.middle_skip_texture = in.readBoolean();
+			e.top_enabled = in.readBoolean();
 			e.top_texture = readString(in);
-			e.top_brightness = readBrightness(in, where + ", top band");
-			e.top_tiled = readTiled(in, where + ", top band");
-			e.top_skip_texture = readFlag(in);
-			if (e.isEmpty()) {
-				throw new IOException(where + " has nothing set (not solid, no band enabled), so it should not be stored.");
-			}
-			int slot = Screen.lineSlot(width, x, z, orientation);
-			if (w.verticals[slot] != null) {
-				throw new IOException(where + " is listed twice.");
-			}
-			w.verticals[slot] = e;
+			e.top_brightness = readBrightness(in);
+			e.top_tiled = in.readDouble();
+			e.top_skip_texture = in.readBoolean();
+			w.verticals[Screen.lineSlot(w.map_width, x, z, orientation)] = e;
 		}
 
-		// --------------------------------------------------------------- sprites
 		int sprite_count = in.readUnsignedShort();
-		HashSet<String> ids = new HashSet<>();
-		for (int n = 0; n < sprite_count; n++) {
+		for (int i = 0; i < sprite_count; i++) {
 			String id = readString(in);
-			where = "Sprite \"" + id + "\"";
 			String image = readString(in);
-			double x = readNumber(in, where + " x");
-			double z = readNumber(in, where + " z");
-			boolean stand_on_floor = readFlag(in);
-			double y = readNumber(in, where + " y");
-			double size = readNumber(in, where + " size");
-			double brightness = readNumber(in, where + " brightness");
+			double x = in.readDouble();
+			double z = in.readDouble();
+			boolean stand_on_floor = in.readBoolean();
+			double y = in.readDouble();
+			double size = in.readDouble();
+			int light = readBrightness(in);
 			String behavior_script = readString(in);
-			double collision_radius = readNumber(in, where + " collision radius");
-			double direction = readNumber(in, where + " direction");
-			if (!ids.add(id)) {
-				throw new IOException("Two sprites share the id \"" + id + "\". Sprite ids must be unique.");
-			}
-			if (x < 0 || x >= width || z < 0 || z >= height) {
-				throw new IOException(where + " at (" + x + ", " + z + ") is outside the map.");
-			}
-			if (brightness < 0 || brightness > 1) {
-				throw new IOException(where + " has brightness " + brightness + ". Brightness must be 0 to 1.");
-			}
+			double collision_radius = in.readDouble();
+			double direction = in.readDouble();
 			if (stand_on_floor) {
 				// Heights never change at runtime, so working this out once here is enough.
-				y = yOnFloor(w.cells[(int) z * width + (int) x], size);
+				y = yOnFloor(w.cells[(int) z * w.map_width + (int) x], size);
 			}
-			int light = (int) (brightness * (Table.NUM_LIGHT_LEVELS - 1));
 			// "" in the file means "no behaviour script"; the engine uses null for that.
-			String script = behavior_script.isEmpty() ? null : behavior_script;
-			Sprite sprite = new Sprite(id, x, y, z, size, image, script, light, collision_radius, direction);
+			Sprite sprite = new Sprite(id, x, y, z, size, image, behavior_script.isEmpty() ? null : behavior_script,
+					light, collision_radius, direction);
 			sprite.stand_on_floor = stand_on_floor;
 			w.sprites.add(sprite);
-		}
-
-		// ---------------------------------------------------------------- footer
-		byte[] footer = new byte[4];
-		in.readFully(footer);
-		if (!new String(footer, StandardCharsets.US_ASCII).equals("END!")) {
-			throw new IOException("The file is damaged: the \"END!\" footer is missing.");
-		}
-		if (in.available() > 0) {
-			throw new IOException("The file is damaged: there are extra bytes after the \"END!\" footer.");
 		}
 
 		// Done here, on whatever thread is loading, so the swap on the game thread stays instant.
@@ -340,10 +251,7 @@ public class Rmap {
 			out.writeDouble(s.direction_rad);
 		}
 		out.writeBytes("END!");
-
-		byte[] data = bytes.toByteArray();
-		read(data);   // never hand out a file the game would refuse: this throws if so
-		return data;
+		return bytes.toByteArray();
 	}
 
 	private static byte[] cellBytes(Cell c) throws IOException {
@@ -379,30 +287,26 @@ public class Rmap {
 
 	// ======================================================== pieces of read()
 
-	private static Cell readCell(DataInputStream in, String where) throws IOException {
+	private static Cell readCell(DataInputStream in) throws IOException {
 		Cell c = new Cell();
-		c.floor_height = readNumber(in, where + " floor height");
-		c.ceil_height = readNumber(in, where + " ceiling height");
-		if (c.floor_height < 0 || c.ceil_height > Screen.LIMIT_MAP_COORD || c.floor_height > c.ceil_height) {
-			throw new IOException(where + " has floor " + c.floor_height + " and ceiling " + c.ceil_height
-					+ ". Heights must be 0 <= floor <= ceiling <= " + Screen.LIMIT_MAP_COORD + ".");
-		}
+		c.floor_height = in.readDouble();
+		c.ceil_height = in.readDouble();
 		c.floor_texture = readString(in);
-		c.floor_brightness = readBrightness(in, where + " floor surface");
-		c.floor_tiled = readTiled(in, where + " floor surface");
-		c.floor_skip_texture = readFlag(in);
+		c.floor_brightness = readBrightness(in);
+		c.floor_tiled = in.readDouble();
+		c.floor_skip_texture = in.readBoolean();
 		c.ceil_texture = readString(in);
-		c.ceil_brightness = readBrightness(in, where + " ceiling surface");
-		c.ceil_tiled = readTiled(in, where + " ceiling surface");
-		c.ceil_skip_texture = readFlag(in);
+		c.ceil_brightness = readBrightness(in);
+		c.ceil_tiled = in.readDouble();
+		c.ceil_skip_texture = in.readBoolean();
 		c.lower_texture = readString(in);
-		c.lower_brightness = readBrightness(in, where + " lower wall surface");
-		c.lower_tiled = readTiled(in, where + " lower wall surface");
-		c.lower_skip_texture = readFlag(in);
+		c.lower_brightness = readBrightness(in);
+		c.lower_tiled = in.readDouble();
+		c.lower_skip_texture = in.readBoolean();
 		c.upper_texture = readString(in);
-		c.upper_brightness = readBrightness(in, where + " upper wall surface");
-		c.upper_tiled = readTiled(in, where + " upper wall surface");
-		c.upper_skip_texture = readFlag(in);
+		c.upper_brightness = readBrightness(in);
+		c.upper_tiled = in.readDouble();
+		c.upper_skip_texture = in.readBoolean();
 		return c;
 	}
 
@@ -437,48 +341,13 @@ public class Rmap {
 		return z >= 1 && z <= height - 1 && x >= 0 && x <= width - 1;
 	}
 
-	private static double readNumber(DataInputStream in, String what) throws IOException {
-		double v = in.readDouble();
-		if (Double.isNaN(v) || Double.isInfinite(v)) {
-			throw new IOException(what + " is " + v + ", which is not a usable number.");
-		}
-		return v;
-	}
-
 	/** Brightness is 0.0 - 1.0 in the file and a light level int in the engine. */
-	private static int readBrightness(DataInputStream in, String where) throws IOException {
-		double b = readNumber(in, where + " brightness");
-		if (b < 0 || b > 1) {
-			throw new IOException(where + " has brightness " + b + ". Brightness must be 0 to 1.");
-		}
-		return (int) (b * (Table.NUM_LIGHT_LEVELS - 1));
-	}
-
-	private static double readTiled(DataInputStream in, String where) throws IOException {
-		double t = readNumber(in, where + " tiled");
-		if (t < 0) {
-			throw new IOException(where + " has tiled " + t + ". Tiled must be 0 or more.");
-		}
-		return t;
-	}
-
-	private static boolean readFlag(DataInputStream in) throws IOException {
-		int v = in.readUnsignedByte();
-		if (v > 1) {
-			throw new IOException("The file is damaged: a yes/no value is " + v + " (it must be 0 or 1).");
-		}
-		return v == 1;
+	private static int readBrightness(DataInputStream in) throws IOException {
+		return (int) (in.readDouble() * (Table.NUM_LIGHT_LEVELS - 1));
 	}
 
 	/** A u16 byte length, then that many bytes of UTF-8. */
 	private static String readString(DataInputStream in) throws IOException {
-		int length = in.readUnsignedShort();
-		byte[] bytes = new byte[length];
-		in.readFully(bytes);
-		try {
-			return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
-		} catch (CharacterCodingException e) {
-			throw new IOException("The file is damaged: a text field is not valid UTF-8.");
-		}
+		return new String(in.readNBytes(in.readUnsignedShort()), StandardCharsets.UTF_8);
 	}
 }

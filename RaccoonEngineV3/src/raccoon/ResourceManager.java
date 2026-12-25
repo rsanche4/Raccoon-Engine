@@ -2,6 +2,7 @@ package raccoon;
 
 import java.awt.Color;
 import java.awt.Font;
+import java.awt.FontFormatException;
 import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
@@ -9,6 +10,8 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -93,8 +96,8 @@ public class ResourceManager {
 	public static ArrayList<Event> active_scripts = new ArrayList<>();
 	public static HashMap<String, Sprite> sprites = new HashMap<>();
 
-	/** Drawn instead of a missing texture, so one typo never crashes a render thread. */
-	private static Texture missing_texture = null;
+	/** Pink and black squares, drawn where a picture is missing. */
+	private static final Texture MISSING_TEXTURE = new Texture(new int[] { 0xF0F, 0, 0, 0xF0F }, 2, 2);
 
 	// ----------------------------------------------------- loading-screen state
 
@@ -174,17 +177,8 @@ public class ResourceManager {
 	/** Writes the current data/ folder out as data.rpk. */
 	public static void packNow() {
 		File src = new File(game_folder, DATA_FOLDER);
-		if (!src.exists() || !src.isDirectory()) {
-			System.err.println("[ResourceManager] Refusing to pack: no '" + DATA_FOLDER
-					+ "/' folder to pack from. (Packing is for development, when data/ exists. "
-					+ "Running from an existing " + DATA_RPK + " has nothing to pack and would "
-					+ "overwrite it with an empty archive.)");
-			return;
-		}
-		if (catalog.isEmpty()) {
-			System.err.println("[ResourceManager] Refusing to pack: catalog is empty, "
-					+ "so the result would be an empty archive.");
-			return;
+		if (!src.isDirectory()) {
+			throw new RuntimeException("[ResourceManager] There is no '" + DATA_FOLDER + "/' folder to pack.");
 		}
 		try {
 			Rpk.pack(src, new File(game_folder, DATA_RPK), ALL_FOLDERS);
@@ -197,12 +191,22 @@ public class ResourceManager {
 
 	// ========================================================= raw byte access
 
-	/** Reads an asset's raw bytes, from the folder or out of the pack. */
-	private static byte[] readBytes(AssetEntry e) throws IOException {
-		if (e.file != null) {
-			return Files.readAllBytes(e.file.toPath());
+	private static AssetEntry find(String name) {
+		AssetEntry e = catalog.get(name);
+		if (e == null) {
+			throw new RuntimeException("[ResourceManager] There is no file called '" + name + "'.");
 		}
-		return rpk.read(e.rpk_entry);
+		return e;
+	}
+
+	/** Reads an asset's raw bytes, from the folder or out of the pack. */
+	private static byte[] readBytes(String name) {
+		AssetEntry e = find(name);
+		try {
+			return e.file != null ? Files.readAllBytes(e.file.toPath()) : rpk.read(e.rpk_entry);
+		} catch (IOException ex) {
+			throw new UncheckedIOException(ex);
+		}
 	}
 
 	// =============================================================== accessors
@@ -214,43 +218,42 @@ public class ResourceManager {
 
 		AssetEntry e = catalog.get(name);
 		if (e == null) {
-			System.err.println("[ResourceManager] Unknown image '" + name + "' - using placeholder.");
-			return missingTexture();
+			System.err.println("[ResourceManager] Unknown image '" + name + "'.");
+			return MISSING_TEXTURE;
 		}
 		// computeIfAbsent is atomic per key, so two render threads asking at the
 		// same moment decode it exactly once.
-		Texture loaded = images.computeIfAbsent(name, n -> loadImage(e));
-		return loaded != null ? loaded : missingTexture();
+		return images.computeIfAbsent(name, n -> loadImage(e));
 	}
 
 	private static Texture loadImage(AssetEntry e) {
 		try {
-			BufferedImage image = ImageIO.read(new ByteArrayInputStream(readBytes(e)));
-			if (image == null) {
-				System.err.println("[ResourceManager] Could not decode image '" + e.name + "'.");
-				return null;
-			}
+			BufferedImage image = ImageIO.read(new ByteArrayInputStream(readBytes(e.name)));
 			validateImage(e, image);
-			int IMG_WID = image.getWidth();
-			int IMG_HEI = image.getHeight();
-			int[] pixels = new int[IMG_WID * IMG_HEI];
-			image.getRGB(0, 0, IMG_WID, IMG_HEI, pixels, 0, IMG_WID);
-			for (int i = 0; i < pixels.length; i++) {
-				int color = pixels[i];
-				if ((color >>> 24) == 0) {
-					pixels[i] = -1;
-				} else {
-					int r = (color >> 16) & 0xFF;
-					int g = (color >> 8) & 0xFF;
-					int b = color & 0xFF;
-					pixels[i] = Table.findClosestColorIndex(r, g, b);
-				}
-			}
-			return new Texture(pixels, IMG_WID, IMG_HEI);
+			return toTexture(image);
 		} catch (IOException ex) {
-			System.err.println("[ResourceManager] Failed reading image '" + e.name + "': " + ex.getMessage());
-			return null;
+			throw new UncheckedIOException(ex);
 		}
+	}
+
+	/** Turns every pixel into a palette colour, or -1 if it is see-through. */
+	private static Texture toTexture(BufferedImage image) {
+		int IMG_WID = image.getWidth();
+		int IMG_HEI = image.getHeight();
+		int[] pixels = new int[IMG_WID * IMG_HEI];
+		image.getRGB(0, 0, IMG_WID, IMG_HEI, pixels, 0, IMG_WID);
+		for (int i = 0; i < pixels.length; i++) {
+			int color = pixels[i];
+			if ((color >>> 24) == 0) {
+				pixels[i] = -1;
+			} else {
+				int r = (color >> 16) & 0xFF;
+				int g = (color >> 8) & 0xFF;
+				int b = color & 0xFF;
+				pixels[i] = Table.findClosestColorIndex(r, g, b);
+			}
+		}
+		return new Texture(pixels, IMG_WID, IMG_HEI);
 	}
 
 	/** Sprites and skies must have the right size. */
@@ -278,62 +281,18 @@ public class ResourceManager {
 
 	/** Script text, loaded on first use. */
 	public static String getText(String name) {
-		String cached = level_data.get(name);
-		if (cached != null) return cached;
-
-		AssetEntry e = catalog.get(name);
-		if (e == null) {
-			System.err.println("[ResourceManager] Unknown text asset '" + name + "'.");
-			return null;
-		}
-		return level_data.computeIfAbsent(name, n -> {
-			try {
-				return new String(readBytes(e), "UTF-8").replace("\r\n", "\n");
-			} catch (IOException ex) {
-				System.err.println("[ResourceManager] Failed reading '" + name + "': " + ex.getMessage());
-				return null;
-			}
-		});
+		return level_data.computeIfAbsent(name,
+				n -> new String(readBytes(n), StandardCharsets.UTF_8).replace("\r\n", "\n"));
 	}
 
 	/** WAV bytes, loaded on first use. Sound plays straight from these. */
 	public static byte[] getSoundBytes(String name) {
-		byte[] cached = sounds.get(name);
-		if (cached != null) return cached;
-
-		AssetEntry e = catalog.get(name);
-		if (e == null) {
-			System.err.println("[ResourceManager] Unknown sound '" + name + "'.");
-			return null;
-		}
-		return sounds.computeIfAbsent(name, n -> {
-			try {
-				return readBytes(e);
-			} catch (IOException ex) {
-				System.err.println("[ResourceManager] Failed reading sound '" + name + "': " + ex.getMessage());
-				return null;
-			}
-		});
+		return sounds.computeIfAbsent(name, n -> readBytes(n));
 	}
 
 	/** A file's raw bytes (maps), loaded on first use. */
 	public static byte[] getBytes(String name) {
-		byte[] cached = raw_data.get(name);
-		if (cached != null) return cached;
-
-		AssetEntry e = catalog.get(name);
-		if (e == null) {
-			System.err.println("[ResourceManager] Unknown file '" + name + "'.");
-			return null;
-		}
-		return raw_data.computeIfAbsent(name, n -> {
-			try {
-				return readBytes(e);
-			} catch (IOException ex) {
-				System.err.println("[ResourceManager] Failed reading '" + name + "': " + ex.getMessage());
-				return null;
-			}
-		});
+		return raw_data.computeIfAbsent(name, n -> readBytes(n));
 	}
 
 	/** One glyph of a font. */
@@ -349,14 +308,9 @@ public class ResourceManager {
 		// Another thread may have finished while we waited on the lock.
 		if (fonts.containsKey("A_" + font_file)) return;
 
-		AssetEntry e = catalog.get(font_file);
-		if (e == null) {
-			System.err.println("[ResourceManager] Unknown font '" + font_file + "'.");
-			return;
-		}
 		try {
 			Font font = Font.createFont(Font.TRUETYPE_FONT,
-					new ByteArrayInputStream(readBytes(e))).deriveFont(16f);
+					new ByteArrayInputStream(readBytes(font_file))).deriveFont(16f);
 			BufferedImage probe = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
 			Graphics2D probe_g = probe.createGraphics();
 			probe_g.setFont(font);
@@ -366,7 +320,7 @@ public class ResourceManager {
 			for (int code = 32; code <= 126; code++) {
 				char c = (char) code;
 				int glyph_width = metrics.charWidth(c);
-				if (glyph_width <= 0 || glyph_height <= 0) continue;
+				if (glyph_width <= 0) continue;
 				BufferedImage glyph_image = new BufferedImage(glyph_width, glyph_height, BufferedImage.TYPE_INT_ARGB);
 				Graphics2D g = glyph_image.createGraphics();
 				g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
@@ -375,51 +329,18 @@ public class ResourceManager {
 				g.setColor(Color.WHITE);
 				g.drawString(String.valueOf(c), 0, metrics.getAscent());
 				g.dispose();
-				int[] pixels = new int[glyph_width * glyph_height];
-				glyph_image.getRGB(0, 0, glyph_width, glyph_height, pixels, 0, glyph_width);
-				for (int i = 0; i < pixels.length; i++) {
-					int color = pixels[i];
-					if ((color >>> 24) == 0) {
-						pixels[i] = -1;
-					} else {
-						int r = (color >> 16) & 0xFF;
-						int g2 = (color >> 8) & 0xFF;
-						int b = color & 0xFF;
-						pixels[i] = Table.findClosestColorIndex(r, g2, b);
-					}
-				}
-				fonts.put(c + "_" + font_file, new Texture(pixels, glyph_width, glyph_height));
+				fonts.put(c + "_" + font_file, toTexture(glyph_image));
 			}
-		} catch (Exception ex) {
-			System.err.println("[ResourceManager] Failed loading font '" + font_file + "': " + ex.getMessage());
+		} catch (FontFormatException | IOException ex) {
+			throw new RuntimeException("[ResourceManager] Could not read font '" + font_file + "'.", ex);
 		}
-	}
-
-	private static synchronized Texture missingTexture() {
-		if (missing_texture == null) {
-			int size = 8;
-			int[] px = new int[size * size];
-			int magenta = Table.findClosestColorIndex(255, 0, 255);
-			int black = Table.findClosestColorIndex(0, 0, 0);
-			for (int y = 0; y < size; y++) {
-				for (int x = 0; x < size; x++) {
-					px[y * size + x] = (((x / 4) + (y / 4)) % 2 == 0) ? magenta : black;
-				}
-			}
-			missing_texture = new Texture(px, size, size);
-		}
-		return missing_texture;
 	}
 
 	// ============================================================ load / unload
 
 	/** Force something into memory ahead of time. */
 	public static void load(String name) {
-		AssetEntry e = catalog.get(name);
-		if (e == null) {
-			System.err.println("[ResourceManager] Cannot preload unknown asset '" + name + "'.");
-			return;
-		}
+		AssetEntry e = find(name);
 		if (IMG_TYPE.equals(e.type)) getImage(name);
 		else if (FONT_TYPE.equals(e.type)) loadFont(name);
 		else if (SOUND_TYPE.equals(e.type)) getSoundBytes(name);
@@ -464,7 +385,7 @@ public class ResourceManager {
 		}
 		for (int i = 0; i < names.size(); i++) {
 			load(names.get(i));
-			loading_progress = (i + 1) / (double) Math.max(1, names.size());
+			loading_progress = (i + 1) / (double) names.size();
 		}
 	}
 

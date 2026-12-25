@@ -35,21 +35,17 @@ public class Camera implements KeyListener, MouseMotionListener, MouseListener, 
     public static double mouse_sens = 0.005;
 
     private double velocity_y = 0;
-    private double walk_time = 0;
     
     public static double GRAVITY = 0.008;
     public static double FLOOR_OFFSET = 1.0;
     public static double CEILING_OFFSET = 0.1;   // how close your eyes can get to a ceiling
-    public static double BOB_SPEED = 0.15;
-    public static double BOB_AMOUNT = 0;
 
     /** How far the view is still behind after stepping up. It catches up in a few frames. */
     private static double step_lag = 0;
-    private static double bob = 0;
 
-    /** The height the world is seen from: player_y, but smooth on steps, plus the bobbing. */
+    /** The height the world is seen from: player_y, but smooth on steps. */
     public static double viewHeight() {
-        return player_y - step_lag + bob;
+        return player_y - step_lag;
     }
     
     private final Set<Integer> DOWN_SET = new HashSet<>(); 
@@ -252,7 +248,7 @@ public class Camera implements KeyListener, MouseMotionListener, MouseListener, 
 
     /** The same without a click, in the middle of the game. */
     public void captureMouse(Component comp) {
-        if (mouseCaptured || robot == null || !comp.isShowing()) return;
+        if (mouseCaptured) return;
         Point middle = comp.getLocationOnScreen();
         middle.translate(comp.getWidth() / 2, comp.getHeight() / 2);
         robot.mouseMove(middle.x, middle.y);
@@ -409,12 +405,10 @@ public class Camera implements KeyListener, MouseMotionListener, MouseListener, 
 		// at the start of the frame).
 		int cell_index = Screen.cellIndexAt(player_x, player_z);
 		step_lag *= 0.8;
-		bob = 0;
 
 		// No world to stand on: a menu, a loading screen, or outside the map.
 		if (!world_ready || cell_index < 0) {
 			velocity_y = 0;
-			walk_time = 0;
 			step_lag = 0;
 		} else if (jetpack) {
 			step_lag = 0;
@@ -447,16 +441,6 @@ public class Camera implements KeyListener, MouseMotionListener, MouseListener, 
 		    }
 
 		    player_y = temp_y;
-
-		    // bob only when moving and on the floor
-		    boolean on_floor = Math.abs(player_y - floor) < 0.05;
-		    boolean moving = isHeld(KeyEvent.VK_W) || isHeld(KeyEvent.VK_S) || isHeld(KeyEvent.VK_A) || isHeld(KeyEvent.VK_D);
-		    if (on_floor && moving) {
-		        walk_time += BOB_SPEED;
-		        bob = Math.sin(walk_time) * BOB_AMOUNT;
-		    } else {
-		        walk_time = 0;
-		    }
 		}
     	
     }

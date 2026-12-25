@@ -74,7 +74,7 @@ public class Screen {
 		}
 		fog_color = color;
 		fog_near = near;
-		fog_steps_per_cell = FOG_STEPS / Math.max(0.01, far - near);
+		fog_steps_per_cell = FOG_STEPS / (far - near);
 		fog_table = table;
 	}
 
@@ -109,10 +109,9 @@ public class Screen {
 
 	/** The slot of a grid line in the loaded map, or -1 if there is no such line. */
 	public static int lineIndex(int x, int z, int orientation) {
-		if (cells == null || x < 0 || z < 0) return -1;
+		if (x < 0 || z < 0) return -1;
 		if (orientation == 0 && (x > map_width || z >= map_height)) return -1;
 		if (orientation == 1 && (x >= map_width || z > map_height)) return -1;
-		if (orientation != 0 && orientation != 1) return -1;
 		return lineSlot(map_width, x, z, orientation);
 	}
 
@@ -547,8 +546,6 @@ public class Screen {
 			// pitch +MAX_PITCH (looking up)   -> t = 0 -> top of the image
 			// pitch -MAX_PITCH (looking down) -> t = 1 -> bottom of the image
 			double t = (Table.MAX_PITCH - pitch) / (2.0 * Table.MAX_PITCH);
-			if (t < 0) t = 0;
-			if (t > 1) t = 1;
 			offset_y = (int) (t * spare_rows);
 		}
 
@@ -650,10 +647,8 @@ public class Screen {
 	private void drawLoadingScreen(int[] game_pixels) {
 		Arrays.fill(game_pixels, 0);
 
-		String msg = ResourceManager.loading_message;
-		if (msg == null) msg = "LOADING";
 		int text_y = Table.half_screen_height - 16;
-		RaccoonAPI.drawString(msg, 20, text_y, RaccoonAPI.systemFont(),
+		RaccoonAPI.drawString(ResourceManager.loading_message, 20, text_y, RaccoonAPI.systemFont(),
 				Table.NUM_LIGHT_LEVELS - 1, game_pixels);
 
 		double progress = ResourceManager.loading_progress;
@@ -678,7 +673,7 @@ public class Screen {
 		int fill_start = bar_x + 1;
 		int fill_end;
 		if (progress >= 0) {
-			fill_end = bar_x + 1 + (int) ((bar_w - 2) * Math.min(1.0, progress));
+			fill_end = bar_x + 1 + (int) ((bar_w - 2) * progress);
 		} else {
 			int sweep_w = (bar_w - 2) / 5;
 			int travel = (bar_w - 2) - sweep_w;

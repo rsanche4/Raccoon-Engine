@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.prefs.Preferences;
 import javax.swing.*;
 
 /** The map editor. Run this instead of Main to edit a game. It never runs scripts. */
@@ -92,6 +93,7 @@ public class Editor {
 	/** The running game started by Play, or null. */
 	private Process game = null;
 
+	private static final Preferences SETTINGS = Preferences.userNodeForPackage(Editor.class);
 	private final JFrame frame = new JFrame("Raccoon Engine");
 	private final DefaultListModel<String> map_names = new DefaultListModel<>();
 	private final JList<String> map_list = new JList<>(map_names);
@@ -115,6 +117,8 @@ public class Editor {
 
 	public static void main(String[] args) {
 		Table.init();
+		// The game that was open last time, or else the one that comes with the engine.
+		ResourceManager.game_folder = new File(SETTINGS.get("game_folder", ResourceManager.game_folder.getPath()));
 		SwingUtilities.invokeLater(() -> new Editor());
 	}
 
@@ -311,11 +315,13 @@ public class Editor {
 	private void chooseGameFolder() {
 		if (!okToLeave()) return;
 		JFileChooser chooser = new JFileChooser(ResourceManager.game_folder);
-		chooser.setDialogTitle("Choose the folder that has data in it");
+		chooser.setDialogTitle("Choose the folder of your game, or its data folder");
 		chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
-		if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) {
-			openGame(chooser.getSelectedFile());
-		}
+		if (chooser.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) return;
+		File folder = chooser.getSelectedFile();
+		if (folder.getName().equals("data")) folder = folder.getParentFile();
+		SETTINGS.put("game_folder", folder.getPath());
+		openGame(folder);
 	}
 
 	private void openGame(File folder) {
@@ -434,10 +440,6 @@ public class Editor {
 	/** Asks for a name and which systems to export the game for, and starts doing it. */
 	private void askExport() {
 		if (exporting || !okToLeave()) return;   // the saved map is what gets exported
-		if (!new File(ResourceManager.game_folder, "data/scripts/init.lua").exists()) {
-			showError("Open a game folder first. It needs a data folder with an init.lua script.");
-			return;
-		}
 		JTextField name = new JTextField("MyGame");
 		ArrayList<Object> form = new ArrayList<>(List.of("Name", name, "Export for"));
 		ArrayList<JCheckBox> boxes = new ArrayList<>();
@@ -497,16 +499,11 @@ public class Editor {
 	/** Opens a map. If it can't be read, says why, keeps the old one open and returns false. */
 	private boolean openMap(String name) {
 		ResourceManager.unload(name);   // read the file again, it may have changed
-		byte[] data = ResourceManager.getBytes(name);
-		if (data == null) {
-			showError("Could not read " + name + ".");
-			return false;
-		}
 		Rmap.World opened;
 		try {
-			opened = Rmap.read(data);
-		} catch (IOException e) {
-			showError("Could not open " + name + ": " + e.getMessage());
+			opened = Rmap.read(ResourceManager.getBytes(name));
+		} catch (Exception e) {
+			showError("Could not open " + name + ".\n" + e);
 			return false;
 		}
 		select(null);
@@ -548,10 +545,6 @@ public class Editor {
 		if (world == null) return true;
 		applyTyped();
 		File file = new File(ResourceManager.game_folder, "data/maps/" + map_name);
-		if (!file.getParentFile().isDirectory()) {
-			showError("This game is packed in data.rpk, so its maps can't be changed.");
-			return false;
-		}
 		try {
 			Files.write(file.toPath(), Rmap.write(world));
 		} catch (IOException e) {
@@ -585,7 +578,7 @@ public class Editor {
 
 	// ======================================================================= play
 
-	/** Starts the game as its own program, so nothing it does can take the editor down. */
+	/** Starts the game as its own program. */
 	private void play() {
 		if (game != null && game.isAlive() || !okToLeave()) return;   // the game plays the saved map
 		// The game runs inside the game folder, so the class path has to be absolute.
