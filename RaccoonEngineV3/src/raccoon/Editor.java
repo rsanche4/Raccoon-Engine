@@ -763,7 +763,7 @@ public class Editor {
 		double depth = screen.depth_buffer[(int) y * Main.GAME_WID + (int) x];
 		Sprite hit = null;
 		for (Sprite s : world.sprites) {
-			if (Math.abs(ahead(s) - depth) < 1e-9) hit = s;
+			if (Math.abs(ahead(s) * Table.ray_stretch[(int) x] - depth) < 1e-9) hit = s;
 		}
 		startEdit();
 		select(hit);

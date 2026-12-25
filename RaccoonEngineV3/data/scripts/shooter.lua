@@ -103,7 +103,7 @@ local function addPuff(x, y, z, size, image)
     RA:entityUpsertSprite("puff" .. puffs_made, x, y, z, size, 0.5, image, "puff.lua", 0, 0)
 end
 
--- A shot hits every ghost in front of you that isn't behind something. Up and down don't matter, as in Doom.
+-- A shot hits the nearest ghost in front of you that isn't behind something. Up and down don't matter, as in Doom.
 local function shoot()
     local x, y, z = RA:playerGetPosition(0), RA:playerGetPosition(1), RA:playerGetPosition(2)
     local direction = RA:playerGetDirection()

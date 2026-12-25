@@ -1,6 +1,7 @@
 package raccoon;
 
 import java.util.HashMap;
+import java.util.function.BooleanSupplier;
 
 import org.luaj.vm2.Globals;
 import org.luaj.vm2.LuaError;
@@ -23,8 +24,8 @@ public class ScriptRunner {
 
 	private static final String UPDATE_FUNCTION = "update";
 
-	/** Runs one script for this frame. */
-	public static void run(String script_name, Varargs args) {
+	/** Runs one script for this frame. still_wanted: is it still active, or did it end itself? */
+	public static void run(String script_name, Varargs args, BooleanSupplier still_wanted) {
 		String source = ResourceManager.getText(script_name);
 		if (source == null) {
 			System.err.println("[ScriptRunner] No such script: " + script_name);
@@ -48,9 +49,8 @@ public class ScriptRunner {
 			if (initialised.get(script_name) == null) {
 				initialised.put(script_name, Boolean.TRUE);
 				chunk.invoke(args);
-				// A script can remove itself during setup (init.lua does exactly
-				// that). Don't call update() on it if so.
-				if (envs.containsKey(script_name)) {
+				// A script can end itself during setup. Don't call update() on it if so.
+				if (still_wanted.getAsBoolean()) {
 					LuaValue update = globals.get(UPDATE_FUNCTION);
 					if (!update.isnil()) {
 						update.invoke(args);
@@ -69,6 +69,8 @@ public class ScriptRunner {
 			// One bad script should not take the whole frame down.
 			System.err.println("[ScriptRunner] Error in '" + script_name + "': " + e.getMessage());
 			e.printStackTrace();
+		} catch (StackOverflowError e) {
+			System.err.println("[ScriptRunner] Error in '" + script_name + "': a function keeps calling itself.");
 		}
 	}
 

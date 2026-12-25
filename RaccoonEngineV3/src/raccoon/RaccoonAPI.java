@@ -51,7 +51,7 @@ public class RaccoonAPI {
 			if (!ResourceManager.active_scripts.contains(ev)) {
 				continue; // removed by an earlier script this frame
 			}
-			ScriptRunner.run(ev.script_name, LuaValue.NONE);
+			ScriptRunner.run(ev.script_name, LuaValue.NONE, () -> ResourceManager.active_scripts.contains(ev));
 		}
 
 		for (String id : new ArrayList<>(ResourceManager.sprites.keySet())) {
@@ -73,7 +73,7 @@ public class RaccoonAPI {
 					LuaValue.valueOf(entity.ID),
 					LuaValue.valueOf(entity.collision_radius),
 					LuaValue.valueOf(entity.direction_rad)
-			}));
+			}), () -> ResourceManager.sprites.containsKey(id));
 		}
 	}
 
@@ -194,12 +194,11 @@ public class RaccoonAPI {
 	private Sound playSound(String name, boolean loop, double volume, String system_call) {
 		Sound sound = sounds.get(name);
 		if (sound == null) {
-			byte[] data = ResourceManager.getSoundBytes(name);
-			if (data == null) {
+			if (ResourceManager.getSoundBytes(name) == null) {
 				systemLog("Failed! No such sound: " + name, system_call);
 				return null;
 			}
-			sound = new Sound(data);
+			sound = new Sound(name);
 			sounds.put(name, sound);
 		}
 		sound.play(loop, (float) volume);
@@ -218,7 +217,9 @@ public class RaccoonAPI {
 	}
 
 	public void audioStopBGM() {
-		if (bgm != null) bgm.stop();
+		if (bgm == null) return;
+		bgm.stop();
+		bgm.unload();   // songs are big
 		bgm = null;
 	}
 
@@ -333,12 +334,15 @@ public class RaccoonAPI {
 	public void resourceUnload(String name) {
 		systemLog("Unloading " + name + ".", "resourceUnload");
 		ResourceManager.unload(name);
+		Sound sound = sounds.get(name);
+		if (sound != null) sound.unload();
 	}
 
-	/** Frees every cached asset. The catalog stays, so anything reloads on demand. */
+	/** Frees every cached asset, except sounds that are playing. The catalog stays, so anything reloads on demand. */
 	public void resourceUnloadAll() {
 		systemLog("Unloading all cached assets.", "resourceUnloadAll");
 		ResourceManager.unloadAll();
+		for (Sound sound : sounds.values()) sound.unload();
 	}
 
 	public boolean resourceIsLoaded(String name) {
@@ -838,7 +842,7 @@ public class RaccoonAPI {
 	}
 
 	public void playerSetPosition(double x, double y, double z, double dir) {
-		if (x < 0 || y < 0 || z < 0 || dir < 0 || dir >= Table.pi2) {
+		if (x < 0 || y < 0 || z < 0) {
 			systemLog("Failed to set player at given position. Invalid values.", "playerSetPosition");
 			return;
 		}
@@ -846,7 +850,7 @@ public class RaccoonAPI {
 		Camera.player_x = x;
 		Camera.player_y = y;
 		Camera.player_z = z;
-		Camera.direction_rad = dir;
+		Camera.direction_rad = ((dir % Table.pi2) + Table.pi2) % Table.pi2;
 	}
 
 	public double playerGetDirection() {
@@ -952,7 +956,7 @@ public class RaccoonAPI {
 		}
 	}
 
-	/** Reads a file written by storeSaveGameState back into the store. */
+	/** Puts the store back to how it was when storeSaveGameState wrote this file. */
 	public boolean storeLoadGameState(String filename) {
 		File f = new File(filename);
 		if (!f.exists()) {
@@ -960,18 +964,19 @@ public class RaccoonAPI {
 			return false;
 		}
 		try {
+			HashMap<String, Object> saved = new HashMap<>();
 			for (String line : Files.readAllLines(f.toPath(), StandardCharsets.UTF_8)) {
-				line = line.trim();
 				if (line.isEmpty() || line.startsWith("#")) continue;
 				String[] parts = line.split("\\|", 3);
 				if (parts.length != 3) continue;
 				switch (parts[0]) {
-					case "n" -> user_variables.put(parts[1], Double.parseDouble(parts[2]));
-					case "b" -> user_variables.put(parts[1], Boolean.parseBoolean(parts[2]));
-					case "s" -> user_variables.put(parts[1], parts[2]);
+					case "n" -> saved.put(parts[1], Double.parseDouble(parts[2]));
+					case "b" -> saved.put(parts[1], Boolean.parseBoolean(parts[2]));
+					case "s" -> saved.put(parts[1], parts[2]);
 					default -> systemLog("Unknown save line type '" + parts[0] + "'.", "storeLoadGameState");
 				}
 			}
+			user_variables = saved;
 			systemLog("Loaded " + filename + ".", "storeLoadGameState");
 			return true;
 		} catch (Exception ex) {
