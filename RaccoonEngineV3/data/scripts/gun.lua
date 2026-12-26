@@ -24,10 +24,10 @@ function gun.update()
     if reloading > 0 then
         reloading = reloading - 1
         target = (reloading > 50 or reloading < 14 and reloading > 8) and 220 or 0
-        if reloading == 48 then RA:audioPlaySE("gun_open.wav", false, 0.85) end
-        if reloading == 26 then RA:audioPlaySE("gun_empty.wav", false, 0.9) end
+        if reloading == 48 then RA:audioPlaySE("gun_open.wav", false, 0.25) end
+        if reloading == 26 then RA:audioPlaySE("gun_empty.wav", false, 0.45) end
         if reloading == 8 then
-            RA:audioPlaySE("gun_close.wav", false, 0.85)
+            RA:audioPlaySE("gun_close.wav", false, 0.25)
             shells = 2
         end
     end
@@ -38,12 +38,12 @@ function gun.update()
         reloading = RELOAD_FRAMES
     elseif RA:inputGetKeyStatus(true, "mouse_left") and wait <= 0 then
         if shells == 0 then
-            RA:audioPlaySE("gun_empty.wav", false, 0.9)
+            RA:audioPlaySE("gun_empty.wav", false, 0.45)
         else
             shells = shells - 1
             wait = 18
             kick = 45
-            RA:audioPlaySE("shotgun.wav", false, 0.9)
+            RA:audioPlaySE("shotgun.wav", false, 0.45)
             return true
         end
     end

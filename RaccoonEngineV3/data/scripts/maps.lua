@@ -60,7 +60,7 @@ function maze.update(x, y, z)
         RA:entityRemoveSprite("dot" .. cell)
         RA:storeSet("score", RA:storeGet("score") + 1)
         if BIG_DOTS[cell] then RA:storeSet("health", math.min(100, RA:storeGet("health") + 25)) end
-        RA:audioPlaySE(BIG_DOTS[cell] and "big_dot.wav" or "dot.wav", false, 0.8)
+        RA:audioPlaySE(BIG_DOTS[cell] and "big_dot.wav" or "dot.wav", false, 0.15)
         if maze.dots_left == 0 then maze.start() end       -- all eaten: a new set
     end
     if x < 0.45 then RA:playerSetPosition(18.4, y, z, RA:playerGetDirection()) end
@@ -88,7 +88,7 @@ function volcano.update(x, y, z)
     volcano.burn_wait = volcano.burn_wait - 1
     if y < 1.1 and volcano.burn_wait <= 0 and RA:worldGetCellFloorHeight(math.floor(x), math.floor(z)) == 0 then
         RA:storeSet("health", math.max(0, RA:storeGet("health") - 5))
-        RA:audioPlaySE("arena_hurt.wav", false, 0.8)
+        RA:audioPlaySE("arena_hurt.wav", false, 0.15)
         volcano.burn_wait = 30
     end
 end

@@ -49,8 +49,8 @@ if map.fog then RA:worldSetFog(map.fog.color, map.fog.near, map.fog.far) end
 RA:playerSetPosition(map.x, RA:worldGetCellFloorHeight(math.floor(map.x), math.floor(map.z)) + 1, map.z, map.direction)
 RA:playerSetWalk(1.0)
 RA:playerSetMoveSpeed(MOVE_SPEED)        -- game over sets it to 0
-RA:audioPlayBGM("game.wav", true, 0.9)
-if map.sound then RA:audioPlaySE(map.sound, true, 0.85) end   -- waves, rain, wind
+RA:audioPlayBGM("game.wav", true, 0.45)
+if map.sound then RA:audioPlaySE(map.sound, true, 0.25) end   -- waves, rain, wind
 RA:storeSet("score", 0)
 RA:storeSet("health", 100)
 RA:storeSet("message", "")              -- shown for 2 seconds, or for as long as there is a heart
@@ -92,7 +92,7 @@ local function addHeart(x, z)
     RA:entityRemoveSprite("heart")              -- the last one, if it is still there
     RA:entityUpsertSprite("heart", x, RA:worldGetCellFloorHeight(math.floor(x), math.floor(z)) + 0.8, z, 300, 0.5,
                           "heart.png", "heart.lua", 0, 0)
-    RA:audioPlaySE("heart_new.wav", false, 0.95)
+    RA:audioPlaySE("heart_new.wav", false, 0.83)
     RA:storeSet("message", "GRAB THE HEART")
     heart_gap = heart_gap + HEART_MORE
     next_heart = kills + heart_gap
@@ -120,7 +120,7 @@ local function shoot()
                 if kills >= next_heart then addHeart(ghost.x, ghost.z) end
                 addPuff(ghost.x, ghost.y, ghost.z, 200, "pop.png")
                 RA:storeSet("score", RA:storeGet("score") + 1)
-                RA:audioPlaySE("arena_pop.wav", false, 0.8)
+                RA:audioPlaySE("arena_pop.wav", false, 0.15)
                 break                           -- one ghost per shot, the nearest
             end
         end

@@ -26,7 +26,7 @@ local function lightning()
     if frame == next_flash then
         flash = 14
         next_flash = frame + math.random(500, 1300)
-        RA:audioPlaySE("thunder.wav", false, 0.9)
+        RA:audioPlaySE("thunder.wav", false, 0.45)
     end
     if flash > 0 then
         flash = flash - 1

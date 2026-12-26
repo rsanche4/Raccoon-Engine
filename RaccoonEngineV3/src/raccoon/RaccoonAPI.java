@@ -198,7 +198,7 @@ public class RaccoonAPI {
 		return sound;
 	}
 
-	/** Volume is 0.0 to 1.0. It is not even: 0.5 is almost silent. */
+	/** Volume is 0.0 to 1.0: 0.5 sounds about half as loud, and 1.0 plays the file as it is. */
 	public void audioPlayBGM(String bgm_name, boolean loop, double volume) {
 		systemLog("Playing BGM " + bgm_name + ".", "audioPlayBGM");
 		audioStopBGM();

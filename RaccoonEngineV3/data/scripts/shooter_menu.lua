@@ -13,7 +13,7 @@ local screen = RA:storeGet("menu_screen") or "title"
 local title_choice = 1
 local map_choice = RA:storeGet("map") or 1
 
-RA:audioPlayBGM("menu.wav", true, 0.9)
+RA:audioPlayBGM("menu.wav", true, 0.45)
 
 local function pressed(key)
     return RA:inputGetKeyStatus(true, key)
@@ -29,9 +29,9 @@ local function titleScreen()
     end
     if pressed("arrow_up") or pressed("arrow_down") or pressed("w") or pressed("s") then
         title_choice = 3 - title_choice
-        RA:audioPlaySE("menu_move.wav", false, 0.85)
+        RA:audioPlaySE("menu_move.wav", false, 0.25)
     elseif pressed("enter") then
-        RA:audioPlaySE("menu_pick.wav", false, 0.85)
+        RA:audioPlaySE("menu_pick.wav", false, 0.25)
         if title_choice == 1 then screen = "maps" else RA:systemQuit() end
     elseif pressed("esc") then
         RA:systemQuit()
@@ -61,11 +61,11 @@ local function mapScreen()
     if pressed("arrow_up") or pressed("arrow_down") or pressed("w") or pressed("s") then step = 3 end
     if step ~= 0 then
         map_choice = (map_choice - 1 + step) % #maps + 1
-        RA:audioPlaySE("menu_move.wav", false, 0.85)
+        RA:audioPlaySE("menu_move.wav", false, 0.25)
     elseif pressed("esc") then
         screen = "title"
     elseif pressed("enter") then
-        RA:audioPlaySE("menu_pick.wav", false, 0.85)
+        RA:audioPlaySE("menu_pick.wav", false, 0.25)
         RA:storeSet("map", map_choice)
         RA:storeSet("menu_screen", "maps")          -- come back here after the game
         RA:scriptReload("shooter.lua")              -- so a second game starts from the beginning

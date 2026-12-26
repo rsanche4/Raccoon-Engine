@@ -16,7 +16,7 @@ function update(x, y, z, size, light, image, id, radius, direction)
             RA:storeSet("health", 100)
             RA:storeSet("message", "FULL HEALTH")
         end
-        RA:audioPlaySE("heart_get.wav", false, 0.95)
+        RA:audioPlaySE("heart_get.wav", false, 0.83)
         RA:entityRemoveSprite(id)
     elseif me.age > STAYS then
         RA:entityRemoveSprite(id)

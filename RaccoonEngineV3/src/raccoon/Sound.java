@@ -92,7 +92,7 @@ public class Sound {
     private static void applyVolume(Clip clip, float volume) {
         if (!clip.isControlSupported(FloatControl.Type.MASTER_GAIN)) return;
         FloatControl gain = (FloatControl) clip.getControl(FloatControl.Type.MASTER_GAIN);
-        float v = Math.max(0.0f, Math.min(1.0f, volume));
-        gain.setValue(gain.getMinimum() + (gain.getMaximum() - gain.getMinimum()) * v * v);
+        float decibels = (float) (30 * Math.log10(Math.min(1, volume)));   // our ears hear in decibels
+        gain.setValue(Math.max(gain.getMinimum(), decibels));
     }
 }
