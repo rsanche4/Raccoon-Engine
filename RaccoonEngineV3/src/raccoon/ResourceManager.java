@@ -7,6 +7,7 @@ import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
@@ -111,6 +112,7 @@ public class ResourceManager {
 
 	/** Builds the catalog. */
 	public static void index() {
+		ImageIO.setUseCache(false);   // no temporary files
 		catalog.clear();
 
 		File rpk_file = new File(game_folder, DATA_RPK);
@@ -214,7 +216,10 @@ public class ResourceManager {
 	/** Returns a texture, loading it on first use. */
 	public static Texture getImage(String name) {
 		Texture cached = images.get(name);
-		if (cached != null) return cached;
+		if (cached != null) {
+			cached.used = true;
+			return cached;
+		}
 
 		AssetEntry e = catalog.get(name);
 		if (e == null) {
@@ -240,8 +245,10 @@ public class ResourceManager {
 	private static Texture toTexture(BufferedImage image) {
 		int IMG_WID = image.getWidth();
 		int IMG_HEI = image.getHeight();
-		int[] pixels = new int[IMG_WID * IMG_HEI];
-		image.getRGB(0, 0, IMG_WID, IMG_HEI, pixels, 0, IMG_WID);
+		// Drawing it into this format is much faster than image.getRGB.
+		BufferedImage argb = new BufferedImage(IMG_WID, IMG_HEI, BufferedImage.TYPE_INT_ARGB);
+		argb.createGraphics().drawImage(image, 0, 0, null);
+		int[] pixels = ((DataBufferInt) argb.getRaster().getDataBuffer()).getData();
 		for (int i = 0; i < pixels.length; i++) {
 			int color = pixels[i];
 			if ((color >>> 24) == 0) {
@@ -356,6 +363,12 @@ public class ResourceManager {
 		raw_data.remove(name);
 		fonts.keySet().removeIf(k -> k.endsWith("_" + name));
 		ScriptRunner.forget(name);
+	}
+
+	/** Frees the pictures that nothing has drawn since the last map change. */
+	public static void unloadOldImages() {
+		images.values().removeIf(image -> !image.used);
+		images.values().forEach(image -> image.used = false);
 	}
 
 	/** Drop everything cached. The catalog stays, so nothing is permanently lost. */

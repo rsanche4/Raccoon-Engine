@@ -12,6 +12,8 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import org.luaj.vm2.LuaTable;
 import org.luaj.vm2.LuaValue;
@@ -26,6 +28,7 @@ public class RaccoonAPI {
 	private static final int CONSOLE_MAX_LINES = 20;
 	private static final ArrayDeque<String> console_lines = new ArrayDeque<>();
 	private static int[] api_game_pixels;
+	private static final ExecutorService background = Executors.newSingleThreadExecutor();
 
 	/** ScriptRunner needs this to bind "RA" into each script environment. */
 	public static RaccoonAPI instance() {
@@ -314,6 +317,11 @@ public class RaccoonAPI {
 		ResourceManager.load(name);
 	}
 
+	/** Loads it in the background while the game goes on. For what the next place needs. */
+	public void resourceLoadAsync(String name) {
+		background.execute(() -> ResourceManager.load(name));
+	}
+
 	public void resourceUnload(String name) {
 		systemLog("Unloading " + name + ".", "resourceUnload");
 		ResourceManager.unload(name);
@@ -413,13 +421,14 @@ public class RaccoonAPI {
 		runAsync(loading_text, () -> Screen.pending_world = readMapFile(mapname));
 	}
 
-	/** Loads a map straight away. Sprites made by scripts stay. */
+	/** Loads a map straight away. Sprites made by scripts stay. Pictures the last map didn't use are freed. */
 	public void worldLoadMap(String mapname) {
 		Screen.installWorld(readMapFile(mapname));
 	}
 
 	private Rmap.World readMapFile(String mapname) {
 		systemLog("Loading map " + mapname + ".", "worldLoadMap");
+		ResourceManager.unloadOldImages();
 		try {
 			return Rmap.read(ResourceManager.getBytes(mapname));
 		} catch (IOException e) {
