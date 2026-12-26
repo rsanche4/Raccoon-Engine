@@ -70,7 +70,7 @@ public class RaccoonAPI {
 					LuaValue.valueOf(entity.sprite_y_pos),
 					LuaValue.valueOf(entity.sprite_z_pos),
 					LuaValue.valueOf(entity.sprite_length),
-					LuaValue.valueOf(entity.sprite_brightness),
+					LuaValue.valueOf(brightness(entity.sprite_brightness)),
 					LuaValue.valueOf(entity.spritename),
 					LuaValue.valueOf(entity.ID),
 					LuaValue.valueOf(entity.collision_radius),
@@ -309,6 +309,11 @@ public class RaccoonAPI {
 	/** A brightness of 0 to 2 as one of the engine's light levels. */
 	private static int lightLevel(double brightness) {
 		return (int) (Math.max(0, Math.min(2, brightness)) * (Table.NUM_LIGHT_LEVELS / 2));
+	}
+
+	/** The other way round: a light level as a brightness of 0 to 2. */
+	private static double brightness(int light) {
+		return light / (double) (Table.NUM_LIGHT_LEVELS / 2);
 	}
 
 	// ================================================================= resources
@@ -661,7 +666,7 @@ public class RaccoonAPI {
 		t.set("y", s.sprite_y_pos);
 		t.set("z", s.sprite_z_pos);
 		t.set("size", s.sprite_length);
-		t.set("light", s.sprite_brightness / (double) (Table.NUM_LIGHT_LEVELS / 2));
+		t.set("light", brightness(s.sprite_brightness));
 		t.set("image", s.spritename);
 		if (s.behavior_script != null) t.set("script", s.behavior_script);
 		t.set("radius", s.collision_radius);
