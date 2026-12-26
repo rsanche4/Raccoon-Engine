@@ -55,8 +55,8 @@ function gun.draw()
     if reloading > 26 and reloading <= 50 then picture = "gun_open.png" end
     if reloading > 8 and reloading <= 26 then picture = "gun_loaded.png" end
     local y = TOP + down + kick
-    if wait > 14 then RA:uiDraw("gun_flash.png", W / 2 - 90, y - 66, 2, 0.5) end
-    RA:uiDraw(picture, LEFT, y, 2, 0.5)
+    if wait > 14 then RA:uiDraw("gun_flash.png", W / 2 - 90, y - 66, 2, 1) end
+    RA:uiDraw(picture, LEFT, y, 2, 1)
     if shells == 0 and reloading == 0 and frame % 30 < 20 then
         ui.key("R", "RELOAD", 254, 300)
     end

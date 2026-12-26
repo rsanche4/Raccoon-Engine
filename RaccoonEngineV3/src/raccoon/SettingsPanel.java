@@ -75,11 +75,11 @@ public class SettingsPanel extends JPanel {
 		addText(label, () -> show(get.get()), text -> set.accept(number(text, min, max)));
 	}
 
-	/** Light levels are shown as 0 to 1, as in scripts. */
+	/** Light levels are shown as 0 to 2, as in scripts: 1 is the true colours. */
 	protected void addBrightness(Supplier<Integer> get, Consumer<Integer> set) {
-		double brightest = Table.NUM_LIGHT_LEVELS - 1;
-		addNumber("Brightness (0 to 1)", 0, 1, () -> get.get() / brightest,
-				value -> set.accept((int) Math.round(value * brightest)));
+		double normal = Table.NUM_LIGHT_LEVELS / 2;
+		addNumber("Brightness (0 to 2)", 0, 2, () -> get.get() / normal,
+				value -> set.accept((int) Math.round(value * normal)));
 	}
 
 	/** A choice from the names of some files, with a small picture if they are images. */

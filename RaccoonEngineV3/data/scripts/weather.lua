@@ -30,7 +30,7 @@ local function lightning()
     end
     if flash > 0 then
         flash = flash - 1
-        RA:worldSetSkybox(sky, (flash > 9 or flash == 5 or flash == 6) and 0.85 or 0.5)
+        RA:worldSetSkybox(sky, (flash > 9 or flash == 5 or flash == 6) and 1.7 or 1)
     end
 end
 
@@ -52,17 +52,17 @@ function weather.draw()
         bit.x = (bit.x + turned * TURN) % W
         if kind == "rain" then
             bit.y = bit.y + 16 + bit.near * 14
-            RA:uiFillRect(bit.x, bit.y, bit.near > 0.8 and 2 or 1, 8 + bit.near * 14, RAIN, 0.35 + bit.near * 0.2)
+            RA:uiFillRect(bit.x, bit.y, bit.near > 0.8 and 2 or 1, 8 + bit.near * 14, RAIN, 0.7 + bit.near * 0.4)
         elseif kind == "snow" then
             local size = 1 + math.floor(bit.near * 3.5)
             bit.y = bit.y + 1 + bit.near * 2.5
             bit.x = (bit.x + math.sin(frame * 0.02 + i) * 0.8 + 0.4) % W
-            RA:uiFillRect(bit.x, bit.y, size, size, SNOW, 0.5)
+            RA:uiFillRect(bit.x, bit.y, size, size, SNOW, 1)
         else
             local size = 1 + math.floor(bit.near * 2.5)
             bit.y = bit.y - 0.8 - bit.near * 2
             bit.x = (bit.x + math.sin(frame * 0.05 + i) * 1.2) % W
-            RA:uiFillRect(bit.x, bit.y, size, size, EMBERS[i % 3 + 1], 0.5)
+            RA:uiFillRect(bit.x, bit.y, size, size, EMBERS[i % 3 + 1], 1)
         end
         if bit.y > H then bit.x, bit.y = math.random(0, W), -20 end
         if bit.y < -20 then bit.x, bit.y = math.random(0, W), H end
@@ -73,8 +73,8 @@ function weather.draw()
         drop.wait = drop.wait - 1
         if drop.wait < 0 then drop.y = drop.y + 3 end
         if drop.y > H then drop.x, drop.y, drop.wait = math.random(0, W), math.random(0, 300), math.random(60, 240) end
-        RA:uiFillRect(drop.x, drop.y, 4, 6, DROP, 0.4)
-        RA:uiFillRect(drop.x + 1, drop.y + 1, 1, 2, SNOW, 0.5)
+        RA:uiFillRect(drop.x, drop.y, 4, 6, DROP, 0.8)
+        RA:uiFillRect(drop.x + 1, drop.y + 1, 1, 2, SNOW, 1)
     end
 end
 

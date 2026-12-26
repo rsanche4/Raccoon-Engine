@@ -20,12 +20,12 @@ local function pressed(key)
 end
 
 local function titleScreen()
-    RA:uiDraw("title.png", 0, 0, 1, 0.5)
+    RA:uiDraw("title.png", 0, 0, 1, 1)
     for i, text in ipairs(TITLE) do
         local y, chosen = 334 + i * 50, i == title_choice
         ui.panel(MENU_X - 100, y - 6, 200, 46, chosen and ui.YELLOW or nil)
-        ui.centred(text, MENU_X, y, 2, chosen and 0.5 or 0.25)
-        if chosen then RA:uiDraw("icon_ghost.png", MENU_X - 144, y, 1, 0.5) end
+        ui.centred(text, MENU_X, y, 2, chosen and 1 or 0.5)
+        if chosen then RA:uiDraw("icon_ghost.png", MENU_X - 144, y, 1, 1) end
     end
     if pressed("arrow_up") or pressed("arrow_down") or pressed("w") or pressed("s") then
         title_choice = 3 - title_choice
@@ -39,7 +39,7 @@ local function titleScreen()
 end
 
 local function mapScreen()
-    RA:uiDraw("title.png", 0, 0, 1, 0.1)
+    RA:uiDraw("title.png", 0, 0, 1, 0.2)
     ui.centred("CHOOSE A MAP", W / 2, 3, 2)
     for i, map in ipairs(maps) do
         local column, row = (i - 1) % 3, math.floor((i - 1) / 3)
@@ -47,10 +47,10 @@ local function mapScreen()
         local y = 48 + row * (CARD_H + GAP_Y)
         local chosen = i == map_choice
         ui.panel(x - 6, y - 6, CARD_W + 12, CARD_H + 12, chosen and ui.YELLOW or nil)
-        RA:uiDraw(map.picture, x, y, 1, chosen and 0.5 or 0.28)
-        ui.centred(map.name, x + CARD_W / 2, y + CARD_H + 7, 1, chosen and 0.5 or 0.25)
+        RA:uiDraw(map.picture, x, y, 1, chosen and 1 or 0.56)
+        ui.centred(map.name, x + CARD_W / 2, y + CARD_H + 7, 1, chosen and 1 or 0.5)
         local best = RA:storeGet("best " .. map.file)
-        if best then ui.centred("BEST " .. math.floor(best), x + CARD_W / 2, y + CARD_H + 24, 1, 0.35) end
+        if best then ui.centred("BEST " .. math.floor(best), x + CARD_W / 2, y + CARD_H + 24, 1, 0.7) end
     end
     ui.keys({ { "WASD", "MOVE" }, { "MOUSE", "LOOK" }, { "CLICK", "SHOOT" } }, 412)
     ui.keys({ { "SPACE", "JUMP" }, { "ENTER", "PLAY" }, { "ESC", "BACK" } }, 446)

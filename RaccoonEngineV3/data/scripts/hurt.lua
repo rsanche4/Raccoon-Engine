@@ -35,8 +35,8 @@ end
 function hurt.draw()
     if left <= 0 then return end
     local picture = 4 - math.floor(left * 4 / (LONG + 1))              -- hurt_1.png is the reddest
-    RA:uiDraw("hurt_" .. picture .. ".png", 0, 0, 2, 0.5)
-    if clawed and left > LONG - 20 then RA:uiDraw("claws.png", W / 2 - 200, H / 2 - 130, 2, 0.5) end
+    RA:uiDraw("hurt_" .. picture .. ".png", 0, 0, 2, 1)
+    if clawed and left > LONG - 20 then RA:uiDraw("claws.png", W / 2 - 200, H / 2 - 130, 2, 1) end
 end
 
 return hurt

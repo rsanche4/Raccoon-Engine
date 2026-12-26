@@ -23,13 +23,13 @@ function update(x, y, z, size, light, image, id, radius, direction)
     else
         -- It blinks in the last 5 seconds, and glows and sparkles all the time.
         local shown = me.age < STAYS - 300 or me.age % 20 < 12
-        local light_now = 0.52 + math.sin(me.age * 0.2) * 0.04
+        local light_now = 1.04 + math.sin(me.age * 0.2) * 0.08
         RA:entityUpsertSprite(id, x, me.y + math.sin(me.age * 0.07) * 0.18, z, shown and 300 or 1, light_now, image,
                               "heart.lua", 0, me.age * 0.05 % (2 * math.pi))
         if me.age % 5 == 0 then
             local a = math.random() * 2 * math.pi
             RA:entityUpsertSprite("sparkle" .. me.age, x + math.cos(a) * 0.45, me.y + math.random() - 0.5,
-                                  z + math.sin(a) * 0.45, 45, 0.5, "sparkle.png", "puff.lua", 0, 0)
+                                  z + math.sin(a) * 0.45, 45, 1, "sparkle.png", "puff.lua", 0, 0)
         end
     end
 end

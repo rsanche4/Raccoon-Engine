@@ -43,7 +43,7 @@ end
 
 removeSprites()
 RA:worldLoadMap(map.file)
-RA:worldSetSkybox(map.sky, 0.5)
+RA:worldSetSkybox(map.sky, 1)
 RA:worldClearFog()                      -- from the last map
 if map.fog then RA:worldSetFog(map.fog.color, map.fog.near, map.fog.far) end
 RA:playerSetPosition(map.x, RA:worldGetCellFloorHeight(math.floor(map.x), math.floor(map.z)) + 1, map.z, map.direction)
@@ -78,7 +78,7 @@ local function addGhost()
             ghosts_made = ghosts_made + 1
             local id = "ghost" .. ghosts_made
             -- Its middle floats 0.8 above the floor, so it can climb anything lower than that.
-            RA:entityUpsertSprite(id, x + 0.5, RA:worldGetCellFloorHeight(x, z) + 0.8, z + 0.5, 256, 0.5,
+            RA:entityUpsertSprite(id, x + 0.5, RA:worldGetCellFloorHeight(x, z) + 0.8, z + 0.5, 256, 1,
                                   map.ghosts[math.random(#map.ghosts)], "ghost.lua", 0.35, 0)
             RA:entityData(id).is_ghost = true
             RA:entityData(id).speed = math.min(0.055, 0.03 + frame * 0.000004)
@@ -90,7 +90,7 @@ end
 -- The reward for surviving: it comes out of the ghost you just shot.
 local function addHeart(x, z)
     RA:entityRemoveSprite("heart")              -- the last one, if it is still there
-    RA:entityUpsertSprite("heart", x, RA:worldGetCellFloorHeight(math.floor(x), math.floor(z)) + 0.8, z, 300, 0.5,
+    RA:entityUpsertSprite("heart", x, RA:worldGetCellFloorHeight(math.floor(x), math.floor(z)) + 0.8, z, 300, 1,
                           "heart.png", "heart.lua", 0, 0)
     RA:audioPlaySE("heart_new.wav", false, 0.83)
     RA:storeSet("message", "GRAB THE HEART")
@@ -100,7 +100,7 @@ end
 
 local function addPuff(x, y, z, size, image)
     puffs_made = puffs_made + 1
-    RA:entityUpsertSprite("puff" .. puffs_made, x, y, z, size, 0.5, image, "puff.lua", 0, 0)
+    RA:entityUpsertSprite("puff" .. puffs_made, x, y, z, size, 1, image, "puff.lua", 0, 0)
 end
 
 -- A shot hits the nearest ghost in front of you that isn't behind something. Up and down don't matter, as in Doom.
@@ -135,11 +135,11 @@ end
 
 local function drawHud()
     local health = RA:storeGet("health")
-    RA:uiDraw("icon_ghost.png", 10, 8, 1, 0.5)
+    RA:uiDraw("icon_ghost.png", 10, 8, 1, 1)
     ui.text(tostring(math.floor(RA:storeGet("score"))), 48, 8, 2)
     ui.bar(W - 146, 14, health)
     local beat = health <= 30 and frame % 30 < 8 and 3 or 0      -- the heart jumps when you are nearly dead
-    RA:uiDraw("icon_heart.png", W - 186, 8 - beat, 1, 0.5)
+    RA:uiDraw("icon_heart.png", W - 186, 8 - beat, 1, 1)
 end
 
 local function drawMessage()
@@ -148,7 +148,7 @@ local function drawMessage()
     last_message = message
     if message == "" then return end
     message_frames = message_frames + 1
-    ui.centred(message, W / 2, 70, 2, message_frames % 20 < 10 and 0.5 or 0.85)     -- flashes white
+    ui.centred(message, W / 2, 70, 2, message_frames % 20 < 10 and 1 or 1.7)     -- flashes white
     if message_frames > 120 and not RA:entityGet("heart") then RA:storeSet("message", "") end
 end
 
@@ -170,12 +170,12 @@ end
 
 function update()
     if game_over then
-        RA:uiDraw("title.png", 0, 0, 1, 0.15)            -- covers the map
+        RA:uiDraw("title.png", 0, 0, 1, 0.3)            -- covers the map
         ui.panel(150, 206, W - 300, 220)
         ui.centred("GAME OVER", W / 2, 224, 2)
         local score = tostring(math.floor(RA:storeGet("score")))
         local left = math.floor((W - 44 - ui.width(score, 2)) / 2)
-        RA:uiDraw("icon_ghost.png", left, 278, 1, 0.5)
+        RA:uiDraw("icon_ghost.png", left, 278, 1, 1)
         ui.text(score, left + 44, 278, 2)
         ui.centred("BEST " .. math.floor(RA:storeGet("best " .. map.file) or 0), W / 2, 332, 1)
         ui.key("ENTER", "MAPS", 242, 374)

@@ -240,7 +240,7 @@ public class RaccoonAPI {
 	}
 
 	// ======================================================================= ui
-	// Brightness: 0.5 = true colours, lower is darker, 1.0 is pure white.
+	// Brightness: 0 is black, 1 is the true colours, 2 is pure white.
 
 	/** x, y is the top left corner, on a 640x480 screen. */
 	public void uiText(String text, int x, int y, String font_name, double brightness) {
@@ -306,9 +306,9 @@ public class RaccoonAPI {
 		return Main.GAME_HEI;
 	}
 
-	/** A brightness of 0.0 to 1.0 as one of the engine's light levels. */
+	/** A brightness of 0 to 2 as one of the engine's light levels. */
 	private static int lightLevel(double brightness) {
-		return (int) (Math.max(0, Math.min(1, brightness)) * (Table.NUM_LIGHT_LEVELS - 1));
+		return (int) (Math.max(0, Math.min(2, brightness)) * (Table.NUM_LIGHT_LEVELS / 2));
 	}
 
 	// ================================================================= resources
@@ -651,7 +651,7 @@ public class RaccoonAPI {
 		return ResourceManager.sprites.size();
 	}
 
-	/** Everything about a sprite: id, x, y, z, size, light (0 to 1), image, script, radius, direction. nil if there is none. */
+	/** Everything about a sprite: id, x, y, z, size, light (0 to 2), image, script, radius, direction. nil if there is none. */
 	public LuaTable entityGet(String sprite_id) {
 		Sprite s = ResourceManager.sprites.get(sprite_id);
 		if (s == null) return null;
@@ -661,7 +661,7 @@ public class RaccoonAPI {
 		t.set("y", s.sprite_y_pos);
 		t.set("z", s.sprite_z_pos);
 		t.set("size", s.sprite_length);
-		t.set("light", s.sprite_brightness / (Table.NUM_LIGHT_LEVELS - 1.0));
+		t.set("light", s.sprite_brightness / (double) (Table.NUM_LIGHT_LEVELS / 2));
 		t.set("image", s.spritename);
 		if (s.behavior_script != null) t.set("script", s.behavior_script);
 		t.set("radius", s.collision_radius);

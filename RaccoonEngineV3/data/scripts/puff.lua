@@ -6,6 +6,6 @@ function update(x, y, z, size, light, image, id, radius, direction)
     if me.age > 14 then
         RA:entityRemoveSprite(id)
     else
-        RA:entityUpsertSprite(id, x, y + 0.01, z, size * 1.06, 0.5, image, "puff.lua", 0, 0)
+        RA:entityUpsertSprite(id, x, y + 0.01, z, size * 1.06, 1, image, "puff.lua", 0, 0)
     end
 end

@@ -23,7 +23,7 @@ end
 local beach = { name = "BEACH", file = "beach.rmap", picture = "map_beach.png", sky = "beach_sky.png",
                 sound = "sea.wav", ghosts = { "ghost_orange.png", "ghost_pink.png" },
                 x = 30, z = 23, direction = 3.1 }
-function beach.start() beach.flow = flowing("beach_water", 0.5) end
+function beach.start() beach.flow = flowing("beach_water", 1) end
 function beach.update() beach.flow() end
 
 local city = { name = "RAINY CITY", file = "city.rmap", picture = "map_city.png", sky = "city_sky.png",
@@ -43,7 +43,7 @@ function maze.start()
             if RA:worldGetCellFloorHeight(x, z) == 0 and not (x == 9 and z == 5) then   -- not where you start
                 local cell = x .. "," .. z
                 local big = BIG_DOTS[cell]
-                RA:entityUpsertSprite("dot" .. cell, x + 0.5, 0.45, z + 0.5, big and 130 or 60, 0.5,
+                RA:entityUpsertSprite("dot" .. cell, x + 0.5, 0.45, z + 0.5, big and 130 or 60, 1,
                                       big and "big_dot.png" or "dot.png", nil, 0, 0)
                 maze.dots[cell] = true
                 maze.dots_left = maze.dots_left + 1
@@ -80,7 +80,7 @@ local volcano = { name = "VOLCANO", file = "volcano.rmap", picture = "map_volcan
                   sound = "lava.wav", weather = "embers", ghosts = { "ghost_red.png", "ghost_orange.png" },
                   x = 18, z = 29.5, direction = 4.71 }
 function volcano.start()
-    volcano.flow = flowing("lava", 0.54)
+    volcano.flow = flowing("lava", 1.08)
     volcano.burn_wait = 0
 end
 function volcano.update(x, y, z)
